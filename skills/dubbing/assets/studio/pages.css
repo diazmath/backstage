@@ -1,0 +1,39 @@
+/* "Lines" (lines.html) and "Characters" (characters.html) pages (on top of style.css and the cards in ecrans.css): same flat look.
+   The top bar is the shared bar (commun.js → barreVideo, style.css → .barre-video). */
+body.page { display: block; min-height: 100%; }
+.page-tete { display: flex; align-items: center; gap: 20px; padding: 24px 48px 0; flex-wrap: wrap; }
+.page-tete h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
+.page-tete .sous { color: var(--texte2); font-size: 14px; }
+.seulement-imprime { display: none; }
+.contenu { max-width: 1440px; margin: 0 auto; padding: 28px 48px 64px; display: flex; flex-direction: column; gap: 20px; }
+
+/* ---------- characters */
+.outils-perso { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
+
+/* ---------- lines: toolbar and script-style rows (just the lines, no "to do" tracking, to keep the script readable) */
+.outils { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 16px 18px; border-radius: 28px; background: #fff; border: 1px solid var(--filet); }
+.outils .etiquette-champ { font-size: 13px; }
+.outils select { min-width: 240px; }
+.outils input[type=search] { width: 240px; }
+.outils .taille { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 600; }
+.outils .taille input { width: 180px; }
+.outils .espace { flex: 1; }
+#compte { color: var(--texte2); font-size: 15px; align-self: center; }
+.script { display: flex; flex-direction: column; gap: 8px; }
+.script .r { display: grid; grid-template-columns: 90px 230px 1fr; gap: 16px; align-items: center; padding: 12px 16px; border-radius: 20px;
+  background: #fff; border: 1px solid var(--filet); cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
+.script .r:hover { background: var(--papier); }
+.script .r .t { color: var(--texte2); font-variant-numeric: tabular-nums; font-size: 14px; }
+.script .r .qui-parle { display: grid; grid-template-columns: 12px 1fr; column-gap: 10px; align-items: center; font-weight: 600; font-size: 15px; }
+.script .r .qui-parle small { grid-column: 2; display: block; color: var(--texte2); font-weight: 400; font-size: 13px; }
+.script .r .texte { font-size: calc(17px * var(--taille, 1)); line-height: 1.4; font-weight: 500; }
+@media (max-width: 760px) {
+  .page-tete, .contenu { padding-left: 16px; padding-right: 16px; }
+  .script .r { grid-template-columns: 64px 1fr; }
+  .script .r .texte { grid-column: 1 / -1; justify-self: start; }
+}
+@media print {
+  .seulement-imprime { display: inline; }
+  .outils, .aide { display: none; }
+  .script .r { grid-template-columns: 70px 200px 1fr; border: 0; border-bottom: 1px solid #ddd; border-radius: 0; break-inside: avoid; }
+}

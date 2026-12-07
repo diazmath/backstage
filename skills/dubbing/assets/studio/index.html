@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Dubbing Studio</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 10 10%22><circle cx=%225%22 cy=%225%22 r=%224%22 fill=%22%2300E0FF%22/></svg>">
+<link rel="preload" href="fonts/Inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/PatrickHand-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ecrans.css">
+</head>
+<body data-ecran="accueil">
+
+<!-- ================================================================ first launch (5 steps) -->
+<section id="ecran-bienvenue" class="ecran-page" data-etape="1" aria-label="First launch">
+  <header class="entete">
+    <button type="button" class="marque" data-aller="accueil" aria-label="Home: your videos">Home</button>
+    <ol class="fil" id="bv-fil" aria-label="Steps">
+      <li data-n="1">1 Welcome</li><li data-n="2">2 Microphone</li><li data-n="3">3 Team</li><li data-n="4">4 First video</li><li data-n="5">5 Preparing</li>
+    </ol>
+  </header>
+  <main class="bienvenue">
+    <div class="bv-etape" data-n="1">
+      <div class="bv-tete">
+        <h1 class="titre-ecran">Dub any scene with your friends.</h1>
+        <p class="chapo">Pick a scene from a film, remove the voices, and record your own on top. Everything runs on this computer: no account, nothing sent online.</p>
+      </div>
+      <div class="trois">
+        <div class="carte-texte verre"><h2 class="titre-carte">1 Prepare a video</h2><p>Paste a link or pick a file. In about 2 minutes the voices are removed and every line is written out.</p></div>
+        <div class="carte-texte verre"><h2 class="titre-carte">2 Deal the roles</h2><p>Say who is in the room. The characters are shared out at random, evenly.</p></div>
+        <div class="carte-texte verre"><h2 class="titre-carte">3 Play it three times</h2><p>Listen, rehearse, then record the whole scene together. Export your dubbed MP4.</p></div>
+      </div>
+      <div class="pied">
+        <p class="aide">The first preparation downloads the voice models once (about 3 GB).<br>After that, no internet needed.</p>
+        <div class="entete-actions">
+          <button type="button" class="lien" data-bv="passer">Skip setup</button>
+          <button type="button" class="btn noir geant" data-bv="2">Set up the microphone <svg class="ico" aria-hidden="true"><use href="/icones.svg#fleche"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="bv-etape" data-n="2">
+      <div class="bv-tete">
+        <h1 class="titre-ecran">Microphone ready.</h1>
+        <p class="chapo">Allow the microphone once, here. While you record, the film plays silently: only the countdown beeps, so the microphone hears nothing but you.</p>
+      </div>
+      <div class="deux">
+        <div class="carte-texte verre">
+          <h2 class="titre-carte">1 Allow the microphone</h2>
+          <p>Your browser will ask once. The sound stays on this computer.</p>
+          <button type="button" id="bv-micro-ok" class="btn noir grand" style="align-self:flex-start">Allow the microphone</button>
+          <div id="bv-micro-etat" class="micro-etat" hidden>
+            <label class="sr" for="bv-micro">Microphone</label>
+            <select id="bv-micro"></select>
+            <span class="niveau-micro" id="bv-niveau" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <p id="bv-micro-msg" class="aide" aria-live="polite"></p>
+        </div>
+        <div class="carte-texte verre">
+          <h2 class="titre-carte">2 Timing is handled</h2>
+          <p>Once the microphone is on, the sound card latency is measured and compensated on every take.</p>
+          <p>If a take still sounds late on the lips, nudge “Latency correction” in Settings. Bluetooth headphones add delay.</p>
+        </div>
+      </div>
+      <div class="pied">
+        <button type="button" class="btn" data-bv="1" aria-label="Back to the welcome"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Back</button>
+        <button type="button" class="btn noir geant" data-bv="3">Next: your team <svg class="ico" aria-hidden="true"><use href="/icones.svg#fleche"/></svg></button>
+      </div>
+    </div>
+
+    <div class="bv-etape bienvenue etroite" data-n="3" style="padding:0">
+      <div class="bv-tete">
+        <h1 class="titre-ecran">Who will dub?</h1>
+        <p class="chapo">Type the first name of everyone who usually dubs with you. We keep them for all your videos; you can change them in Settings.</p>
+      </div>
+      <form id="form-bv-noms" class="ajout-nom">
+        <label for="bv-nom" class="sr">First name</label>
+        <input id="bv-nom" placeholder="A first name, then Enter" autocomplete="off" spellcheck="false">
+        <button class="btn noir">Add</button>
+      </form>
+      <ul id="bv-noms" class="puces-noms"></ul>
+      <div class="pied">
+        <button type="button" class="btn" data-bv="2" aria-label="Back to the microphone"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Back</button>
+        <button type="button" class="btn noir geant" data-bv="4">Next: your first video <svg class="ico" aria-hidden="true"><use href="/icones.svg#fleche"/></svg></button>
+      </div>
+    </div>
+
+    <div class="bv-etape bienvenue etroite" data-n="4" style="padding:0">
+      <div class="bv-tete">
+        <h1 class="titre-ecran">Your first video.</h1>
+        <p class="chapo">A trailer or a 1 to 5 minute scene works best. Paste a link or pick a file.</p>
+      </div>
+      <div class="formulaire-video verre" data-formulaire="bv"></div>
+      <div class="pied">
+        <button type="button" class="btn" data-bv="3" aria-label="Back to your team"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Back</button>
+        <button type="button" id="bv-preparer" class="btn noir geant">Prepare the video <svg class="ico" aria-hidden="true"><use href="/icones.svg#fleche"/></svg></button>
+      </div>
+    </div>
+
+    <div class="bv-etape bienvenue etroite" data-n="5" style="padding:0">
+      <div class="bv-tete">
+        <h1 class="titre-ecran">We are getting your video ready.</h1>
+        <p class="chapo">The computer separates the voices from the music, writes out every line and recognises who speaks. It takes 1 to 3 minutes, a little longer the very first time while the models download.</p>
+      </div>
+      <div class="prep-carte verre">
+        <div class="prep-carte-tete"><h2 id="bv-prep-titre">Your video</h2><span id="bv-prep-temps" class="aide num"></span></div>
+        <div class="barre-progres vif" role="progressbar" aria-label="Preparation progress" aria-valuemin="0" aria-valuemax="100"><i id="bv-prep-barre" style="width:0"></i></div>
+        <ol class="etapes-prep" id="bv-prep-etapes"></ol>
+      </div>
+      <div class="pied">
+        <p class="aide">You can leave this screen: it keeps going, and the video<br>appears in your library when it is ready.</p>
+        <div class="entete-actions">
+          <button type="button" class="btn" data-bv="biblio">Go to the library</button>
+          <button type="button" id="bv-distribuer" class="btn noir geant" disabled>When ready: deal the roles <svg class="ico" aria-hidden="true"><use href="/icones.svg#fleche"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ================================================================ library = home -->
+<section id="ecran-accueil" class="ecran-page" aria-labelledby="t-accueil">
+  <header class="entete">
+    <button type="button" class="marque" data-aller="accueil" aria-label="Home: your videos">Home</button>
+    <div class="entete-actions">
+      <div class="recherche">
+        <label for="cherche-video" class="sr">Search videos</label>
+        <svg class="ico" aria-hidden="true"><use href="/icones.svg#loupe"/></svg>
+        <input type="search" id="cherche-video" placeholder="Title, dubber…" autocomplete="off">
+      </div>
+      <button type="button" id="btn-reprendre" class="btn grand" aria-label="Back to the studio" hidden><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Studio</button>
+      <button type="button" id="btn-reglages" class="btn grand" aria-expanded="false" aria-controls="reglages">Settings</button>
+      <button type="button" id="btn-nouvelle" class="btn noir grand"><svg class="ico" aria-hidden="true"><use href="/icones.svg#plus"/></svg>New video</button>
+    </div>
+  </header>
+  <div class="accueil">
+    <main class="biblio">
+      <div class="biblio-tete">
+        <div>
+          <h1 id="t-accueil" class="titre-ecran">Your videos</h1>
+          <p id="biblio-resume" class="chapo"></p>
+        </div>
+      </div>
+      <div id="cartes-videos" class="cartes-videos"></div>
+      <p id="aucun-projet" class="vide-etat" hidden>No prepared video yet. Click “New video” to prepare one from a link or a file.</p>
+      <p class="biblio-pied"><button type="button" id="btn-corbeille" class="lien" hidden aria-haspopup="dialog">Bin</button></p>
+    </main>
+
+    <div class="pousse" id="pousse-reglages">
+      <aside id="reglages" class="glisse reglages-panneau verre" aria-labelledby="t-reglages">
+        <div class="panneau-tete">
+          <div>
+            <h2 id="t-reglages" style="font-size:28px;letter-spacing:-0.03em">Settings</h2>
+            <p class="aide">Saved on this computer, for every video.</p>
+          </div>
+          <button type="button" class="fermer" id="btn-fermer-reglages" aria-label="Close the settings"><svg class="ico" aria-hidden="true"><use href="/icones.svg#fermer"/></svg></button>
+        </div>
+
+        <div class="apercu-reglages">
+          <div class="apercu-reglages-tete"><span>Live preview</span><span><span class="rond-vif" id="apercu-decompte">3</span><span id="apercu-bips">3 beeps, then speak</span></span></div>
+          <canvas id="apercu-bande" role="img" aria-label="Preview of the rhythm band"></canvas>
+          <p id="apercu-legende"></p>
+        </div>
+
+        <fieldset>
+          <legend>Team</legend>
+          <p class="aide">Everyone who dubs. Names are kept for all your videos.</p>
+          <ul id="reglages-noms" class="puces-noms petites"></ul>
+          <form id="form-reglages-noms" class="ajout-nom petit">
+            <label for="reglages-nom" class="sr">First name of a dubber</label>
+            <input id="reglages-nom" placeholder="First name (or several: Léa, Tom)" autocomplete="off" spellcheck="false">
+            <button class="btn noir">Add</button>
+          </form>
+        </fieldset>
+
+        <fieldset>
+          <legend>Microphone and timing</legend>
+          <p class="aide">How a take starts, how it is checked, and how its timing is corrected.</p>
+          <label class="reglage"><span class="reglage-tete">Microphone</span>
+            <select id="micro"><option value="">Default microphone</option></select>
+          </label>
+          <div class="micro-etat">
+            <button type="button" id="btn-tester-micro" class="btn">Allow and test the microphone</button>
+            <span class="niveau-micro" id="niveau-reglages" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="preroll">Countdown before a line</label><output id="preroll-val" for="preroll">3 s</output></div>
+            <input type="range" id="preroll" min="1" max="10" step="0.5" value="3">
+            <p class="aide">The film starts this long before your line, so you can catch the rhythm.</p>
+          </div>
+          <label class="reglage-case">Countdown beeps <input type="checkbox" id="bips" checked></label>
+          <div class="reglage" id="reglage-volume-bips">
+            <div class="reglage-tete"><label for="volume-bips">Beep volume</label><output id="volume-bips-val" for="volume-bips">100 %</output></div>
+            <input type="range" id="volume-bips" min="0" max="100" step="5" value="100">
+          </div>
+          <label class="reglage-case">Replay each take automatically <input type="checkbox" id="auto-ecoute" checked></label>
+          <label class="reglage-case">Go to the next line after a take (auto-advance) <input type="checkbox" id="reg-enchainer" checked></label>
+          <label class="reglage-case">Show only my lines in the studio list <input type="checkbox" id="reg-filtre" checked></label>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="latence">Latency correction</label><output id="latence-val" for="latence">0 ms</output></div>
+            <input type="range" id="latence" min="-300" max="300" step="5" value="0">
+            <p class="aide">If your voice comes late on the lips when you replay a take, raise it; if early, lower it.
+              The sound card latency (<span id="latence-auto">measured once the mic is on</span>) is already compensated.</p>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Rhythm band</legend>
+          <p class="aide">How the scrolling text looks. The preview above follows every change.</p>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="zoom">Scroll speed (zoom)</label><output id="zoom-val" for="zoom">200 px/s</output></div>
+            <input type="range" id="zoom" min="80" max="400" step="10" value="200">
+            <p class="aide">Faster spreads the words out; slower packs more lines on screen.</p>
+          </div>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="taille-texte">Text size</label><output id="taille-texte-val" for="taille-texte">100 %</output></div>
+            <input type="range" id="taille-texte" min="0.6" max="2.5" step="0.1" value="1">
+            <p class="aide">Also with the + and − keys. The band grows with the text.</p>
+          </div>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="reg-taille-video">Video size</label><output id="reg-taille-video-val" for="reg-taille-video">65 %</output></div>
+            <input type="range" id="reg-taille-video" min="0.25" max="0.75" step="any" value="0.65">
+            <p class="aide">Share of the studio height for the video; the band takes the rest. Also with the handle under the video, or − / + next to Fullscreen.</p>
+          </div>
+          <div class="reglage" role="radiogroup" aria-labelledby="police-bande-titre">
+            <span class="reglage-tete" id="police-bande-titre">Lettering</span>
+            <!-- each choice is written in its own font, so you can tell them apart -->
+            <div class="choix-polices" id="police-bande">
+              <label class="choix-police"><input type="radio" name="police-bande" value="Inter" checked>
+                <span class="choix-police-nom">Inter <span class="tag-defaut">Default</span></span>
+                <span class="choix-police-ex" style="font-family: Inter, sans-serif">Something is happening</span></label>
+              <label class="choix-police"><input type="radio" name="police-bande" value="Patrick Hand">
+                <span class="choix-police-nom">Patrick Hand</span>
+                <span class="choix-police-ex" style="font-family: 'Patrick Hand', cursive">Something is happening</span></label>
+              <label class="choix-police"><input type="radio" name="police-bande" value="Kalam">
+                <span class="choix-police-nom">Kalam</span>
+                <span class="choix-police-ex" style="font-family: 'Kalam', cursive">Something is happening</span></label>
+              <label class="choix-police"><input type="radio" name="police-bande" value="Shantell Sans">
+                <span class="choix-police-nom">Shantell Sans</span>
+                <span class="choix-police-ex" style="font-family: 'Shantell Sans', cursive">Something is happening</span></label>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Sound mix</legend>
+          <p class="aide">What you hear while dubbing in the studio. Same sliders as under the video.</p>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="reg-vol-fond">Background</label><output id="reg-vol-fond-val" for="reg-vol-fond">100 %</output></div>
+            <input type="range" id="reg-vol-fond" min="0" max="1.5" step="0.01" value="1">
+          </div>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="reg-vol-prises">Takes</label><output id="reg-vol-prises-val" for="reg-vol-prises">100 %</output></div>
+            <input type="range" id="reg-vol-prises" min="0" max="2" step="0.01" value="1">
+          </div>
+          <label class="reglage-case">Play the original (original voices, no takes) instead of our dub · V, studio and pass 2 <input type="checkbox" id="reg-voix-origine"></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Export defaults</legend>
+          <p class="aide">Used by “Export the video” and to pre-fill “Export again”.</p>
+          <label class="reglage-case">Original voices on lines not dubbed yet <input type="checkbox" id="reg-ex-originales"></label>
+          <label class="reglage-case">Match each take to the original loudness <input type="checkbox" id="reg-ex-niveau" checked></label>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="reg-ex-fond">Background</label><output id="reg-ex-fond-val" for="reg-ex-fond">100 %</output></div>
+            <input type="range" id="reg-ex-fond" min="0" max="1.5" step="0.05" value="1">
+          </div>
+          <div class="reglage">
+            <div class="reglage-tete"><label for="reg-ex-voix">Voices</label><output id="reg-ex-voix-val" for="reg-ex-voix">100 %</output></div>
+            <input type="range" id="reg-ex-voix" min="0" max="2" step="0.05" value="1">
+          </div>
+          <p id="reg-ex-resume" class="aide"></p>
+        </fieldset>
+        <button type="button" id="btn-reinit" class="btn">Reset to defaults</button>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ who is in the room -->
+<section id="ecran-salle" class="ecran-page" aria-labelledby="t-salle">
+  <nav data-barre-video="method" aria-label="Video"></nav>
+  <header class="entete">
+    <ol class="fil fil-seance" aria-label="Steps"></ol>
+  </header>
+  <main class="centre">
+    <div class="colonne">
+      <div class="tete">
+        <h1 id="t-salle" class="titre-ecran">Who is in the room?</h1>
+        <p class="chapo encadre">Type the first name of everyone who will dub. We keep them for your next videos, and hand out the characters right after.</p>
+      </div>
+      <form id="form-salle" class="ajout-nom salle-form">
+        <label for="salle-nom" class="sr">First name</label>
+        <input id="salle-nom" placeholder="A first name, then Enter" autocomplete="off" spellcheck="false">
+        <button class="btn noir">Add</button>
+      </form>
+      <p id="salle-vide" class="aide">Nobody yet. Add at least one person to continue.</p>
+      <ul id="salle-noms" class="puces-noms"></ul>
+      <div class="pied">
+        <p id="salle-resume"></p>
+        <button type="button" id="btn-distribuer" class="btn noir geant"><svg class="ico" aria-hidden="true"><use href="/icones.svg#melanger"/></svg>Deal the roles at random</button>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ================================================================ who plays whom (casting) -->
+<section id="ecran-casting" class="ecran-page" aria-labelledby="t-casting">
+  <nav data-barre-video="method" aria-label="Video"></nav>
+  <header class="entete">
+    <ol class="fil fil-seance" aria-label="Steps"></ol>
+  </header>
+  <main class="contenu-large">
+    <div class="ligne-titre">
+      <div>
+        <h1 id="t-casting" class="titre-ecran">Who plays whom?</h1>
+        <p class="chapo">Chance dealt the roles so everyone gets a fair share. Change any card, or rename a character so it is easier to find.</p>
+      </div>
+      <button type="button" id="btn-remelanger" class="btn grand"><svg class="ico" aria-hidden="true"><use href="/icones.svg#melanger"/></svg>Shuffle again</button>
+    </div>
+    <div class="rangee-casting">
+      <ul id="resume-equipe" class="resume-equipe" aria-label="Lines per dubber"></ul>
+      <div class="entete-actions">
+        <button type="button" id="btn-noms" class="btn" aria-label="Back to who is here"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Back</button>
+        <button type="button" id="btn-cest-parti" class="btn noir grand">Let's go <svg class="ico" aria-hidden="true"><use href="/icones.svg#fleche"/></svg></button>
+      </div>
+    </div>
+    <div id="cartes-casting" class="cartes-casting"></div>
+  </main>
+</section>
+
+<!-- ================================================================ the method -->
+<section id="ecran-methode" class="ecran-page" aria-labelledby="t-methode">
+  <nav data-barre-video="method" aria-label="Video"></nav>
+  <header class="entete">
+    <ol class="fil fil-seance" aria-label="Steps"></ol>
+  </header>
+  <main class="methode-page">
+    <div>
+      <h1 id="t-methode" class="titre-ecran">We play the scene three times.</h1>
+      <p class="chapo">Just like in a studio: discover, rehearse, then record. Every pass runs fullscreen.</p>
+    </div>
+    <ol class="methode">
+      <li class="verre">
+        <h2>1 Listen</h2>
+        <p>Watch the scene once with the real voices. Just to feel the rhythm and the intonation, and spot your lines.</p>
+        <span class="etiquette">Original sound · nothing is recorded</span>
+        <span aria-hidden="true" style="height:36px"></span>
+      </li>
+      <li class="verre">
+        <h2>2 Rehearse</h2>
+        <p>Second pass without the voices, on the rhythm band. Everyone says their line out loud as it crosses the bar. Find your timing, no pressure.</p>
+        <span class="etiquette">Voices off · scrolling text</span>
+        <button type="button" class="lien" data-passe="2">Go straight to pass 2</button>
+      </li>
+      <li class="verre">
+        <h2>3 Record</h2>
+        <p>Third pass: the whole scene in one go, turn by turn. The film plays silent, just a countdown: speak when your name comes up. Keep it, or try again.</p>
+        <span class="etiquette vif">Mic on · film sound off</span>
+        <button type="button" class="lien" data-passe="3">Go straight to pass 3</button>
+      </li>
+    </ol>
+    <div class="methode-pied verre">
+      <!-- microphone permission: the fullscreen start stays disabled until it is granted -->
+      <div id="mm" class="mm" data-etat="attente">
+        <span class="mm-pastille" aria-hidden="true"></span>
+        <p id="mm-texte" class="mm-texte" role="status">Checking the microphone…</p>
+        <span class="niveau-micro mm-niveau" id="mm-niveau" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <p id="mm-aide" class="mm-aide" hidden></p>
+        <button type="button" id="mm-sans" class="lien mm-sans" hidden>Continue without the microphone</button>
+      </div>
+      <!-- both buttons on the same row, same height, centred in the bar -->
+      <div class="mm-actions">
+        <button type="button" id="mm-autoriser" class="btn noir geant" hidden>Allow the microphone</button>
+        <button type="button" class="btn noir geant" data-passe="1">Start pass 1 fullscreen <svg class="ico" aria-hidden="true"><use href="/icones.svg#agrandir"/></svg></button>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ================================================================ studio (editor) -->
+<header class="barre">
+  <nav data-barre-video="studio" aria-label="Video"></nav>
+  <div class="barre-ligne">
+    <input id="titre" class="titre-input" spellcheck="false" aria-label="Video title">
+    <div class="qui">
+      <label for="perso-actif">Dubbing</label>
+      <select id="perso-actif"></select>
+    </div>
+    <span id="progression" class="progression"></span>
+    <span class="espace"></span>
+    <button type="button" id="btn-panneau" class="btn bascule-panneau" aria-expanded="false" aria-controls="panneau-studio">Characters &amp; lines <svg class="ico" aria-hidden="true"><use href="/icones.svg#bas"/></svg></button>
+  </div>
+</header>
+
+<main class="studio">
+  <section class="scene" aria-label="Scene">
+    <div class="ecran" id="ecran-studio">
+      <video id="video" playsinline muted preload="auto">
+        <source type="video/webm">
+        <source type="video/mp4">
+      </video>
+      <div id="rec" class="rec" hidden><span></span>REC</div>
+      <div id="decompte" class="decompte" hidden></div>
+      <div id="chargement" class="chargement">Loading the tracks…</div>
+
+      <!-- 3-pass overlay, on top of the video -->
+      <div id="passe-ui" class="passe-ui">
+        <div class="passe-haut">
+          <ol class="etapes" aria-label="Passes">
+            <li data-n="1" class="verre-sombre"><button type="button" data-etape-passe="1" title="Pass 1: listen (key 1)"><span class="pastille-etape">1</span>Listen</button></li>
+            <li data-n="2" class="verre-sombre"><button type="button" data-etape-passe="2" title="Pass 2: rehearse (key 2)"><span class="pastille-etape">2</span>Rehearse</button></li>
+            <li data-n="3" class="verre-sombre"><button type="button" data-etape-passe="3" title="Pass 3: record (key 3)"><span class="pastille-etape">3</span>Record</button></li>
+          </ol>
+          <div class="passe-haut-droite">
+            <span class="badge-son verre-sombre" data-pour="1"><svg class="ico" aria-hidden="true"><use href="/icones.svg#volume"/></svg>Real voices</span>
+            <span class="badge-son verre-sombre" data-pour="3" title="Nothing from the film plays during pass 3: the microphone only hears you"><svg class="ico" aria-hidden="true"><use href="/icones.svg#muet"/></svg>Film sound is muted while recording</span>
+            <span class="vo-bloc" data-pour="2">
+              <div id="voix-passe" class="segment segment-sombre" role="group" aria-label="What you hear while rehearsing (V) · saved in Settings">
+                <button type="button" data-original="0" aria-pressed="true" title="Voices off: the background only (V)">Voices off</button>
+                <button type="button" data-original="1" aria-pressed="false" title="Original: the film as it is, with the original voices (V)">Original</button>
+              </div>
+            </span>
+            <button type="button" id="btn-sortir-passe" class="btn-sortir verre-sombre"><svg class="ico" aria-hidden="true"><use href="/icones.svg#reduire"/></svg>Exit · Esc</button>
+          </div>
+        </div>
+        <p id="passe-appel" class="appel verre-sombre" hidden aria-live="polite">
+          <i class="pastille"></i><span class="appel-petit"></span><b class="appel-grand"></b><span class="appel-apres"></span>
+          <span id="niveau-micro" class="niveau" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </p>
+      </div>
+    </div>
+
+    <!-- video size: drag, ↑/↓, Home/End, double-click = default size (saved as taille_video) -->
+    <div id="poignee-video" class="poignee-video" role="separator" aria-orientation="horizontal" tabindex="0"
+      aria-controls="ecran-studio" aria-label="Video size" aria-valuemin="25" aria-valuemax="75" aria-valuenow="65"
+      title="Drag to make the video bigger or smaller · ↑/↓ · double-click resets"><span></span></div>
+
+    <div class="rythmo-cadre">
+      <canvas id="rythmo" role="img" aria-label="Rhythm band: the text scrolls, speak when it crosses the bar"></canvas>
+    </div>
+
+    <div id="apercu" class="apercu" role="img" aria-label="Timeline of the video, one mark per line. Click to go to a moment." title="Click to go to this moment"></div>
+
+    <div class="transport">
+      <button id="btn-prec" class="btn rond" title="Previous line (←)" aria-label="Previous line"><svg class="ico" aria-hidden="true"><use href="/icones.svg#precedente"/></svg></button>
+      <button id="btn-lecture" class="btn rond grand" title="Play / pause (Space)" aria-label="Play"><svg class="ico" aria-hidden="true"><use href="/icones.svg#lecture"/></svg></button>
+      <button id="btn-suiv" class="btn rond" title="Next line (→)" aria-label="Next line"><svg class="ico" aria-hidden="true"><use href="/icones.svg#suivante"/></svg></button>
+      <span id="temps" class="temps">0:00.0</span>
+      <div id="ecoute-choix" class="segment" role="group" aria-label="What you hear on playback (V)">
+        <button type="button" data-original="0" aria-pressed="true" title="Our dub: the background and our takes, no original voices (V)">Our dub</button>
+        <button type="button" data-original="1" aria-pressed="false" title="Original: the film as it is, original voices and no takes (V)">Original</button>
+      </div>
+      <button id="btn-ecouter" class="btn" title="Replay the line with your take (Enter)">Replay</button>
+      <button id="btn-enregistrer" class="btn vif rec-btn" title="Record the selected line (R)">Record · R</button>
+      <label class="check"><input type="checkbox" id="enchainer" checked> Auto-advance</label>
+    </div>
+
+    <div class="mixage">
+      <label>Background <input type="range" id="vol-fond" min="0" max="1.5" step="0.01" value="1"></label>
+      <label>Takes <input type="range" id="vol-prises" min="0" max="2" step="0.01" value="1"></label>
+      <label title="Keys + and −">Text size <input type="range" id="police" min="0.6" max="2.5" step="0.1" value="1"></label>
+      <span class="espace"></span>
+      <div class="taille-video" role="group" aria-label="Video size">
+        <span aria-hidden="true">Video</span>
+        <button type="button" id="btn-video-moins" class="btn rond plat" title="Smaller video" aria-label="Smaller video">−</button>
+        <button type="button" id="btn-video-plus" class="btn rond plat" title="Bigger video" aria-label="Bigger video">+</button>
+      </div>
+      <button id="btn-plein" class="btn" title="Fullscreen (F)">Fullscreen · F</button>
+    </div>
+
+    <!-- 3-pass controls, under the band -->
+    <div id="passe-bas" class="passe-bas">
+      <!-- same transport as the studio (⏮ ▶ ⏭ + time to the tenth); pass 3 keeps only the time -->
+      <div class="transport pb-transport" data-pour="1 2 3">
+        <button type="button" id="pb-prec" class="btn rond" data-pour="1 2" title="Previous line (←)" aria-label="Previous line"><svg class="ico" aria-hidden="true"><use href="/icones.svg#precedente"/></svg></button>
+        <button type="button" id="pb-lecture" class="btn rond grand" data-pour="1 2" title="Play / pause (Space)" aria-label="Play"><svg class="ico" aria-hidden="true"><use href="/icones.svg#lecture"/></svg></button>
+        <button type="button" id="pb-suiv" class="btn rond" data-pour="1 2" title="Next line (→)" aria-label="Next line"><svg class="ico" aria-hidden="true"><use href="/icones.svg#suivante"/></svg></button>
+        <span id="pb-temps" class="temps">0:00.0</span>
+      </div>
+      <div class="pb-apercu" data-pour="1"></div>
+      <p class="pb-consigne" data-pour="2">Say your line out loud as it crosses the black bar. Nothing is recorded.</p>
+      <button type="button" class="btn vif grand" data-pour="1" data-passe="2">Pass 2: rehearse <svg class="ico" aria-hidden="true"><use href="/icones.svg#fleche"/></svg></button>
+      <button type="button" class="btn grand" data-pour="2" data-passe="1">Listen again with voices</button>
+      <button type="button" class="btn vif grand" data-pour="2" data-passe="3">Pass 3: record <svg class="ico" aria-hidden="true"><use href="/icones.svg#fleche"/></svg></button>
+
+      <button type="button" id="pb-rec" class="btn vif grand" data-pour="3"><svg class="ico" aria-hidden="true"><use href="/icones.svg#rec"/></svg>Record the scene · R</button>
+      <p class="pb-consigne" data-pour="3">Everyone in one go, turn by turn: speak when your name comes up. Esc stops.</p>
+    </div>
+  </section>
+
+  <div class="pousse" id="pousse-studio">
+    <aside id="panneau-studio" class="glisse panneau verre" aria-label="Characters and lines">
+      <div class="panneau-tete">
+        <h2>Characters &amp; lines</h2>
+        <button type="button" class="fermer" id="btn-fermer-panneau" aria-label="Close characters and lines"><svg class="ico" aria-hidden="true"><use href="/icones.svg#fermer"/></svg></button>
+      </div>
+      <div class="bloc-tete">
+        <h3>Characters</h3>
+        <button id="btn-ajout-perso" class="btn mini">+ Add</button>
+      </div>
+      <ul id="persos" class="persos"></ul>
+      <div class="bloc-tete">
+        <h3>Lines</h3>
+        <button type="button" id="btn-ajout-son" class="btn mini" title="A laugh, scream or breath the detection missed: adds a 1 s sound line at the playhead">+ Add a sound here</button>
+        <label class="check"><input type="checkbox" id="filtre" checked> Only mine</label>
+      </div>
+      <ol id="repliques" class="repliques"></ol>
+    </aside>
+  </div>
+</main>
+
+<!-- ================================================================ widget: videos being prepared -->
+<section id="prep-widget" class="prep-widget" aria-label="Videos being prepared" hidden>
+  <button type="button" id="prep-pilule" class="prep-pilule verre" aria-expanded="false" aria-controls="prep-liste" hidden>
+    <span class="anneau" aria-hidden="true"></span><span><span id="prep-pilule-txt">Preparing</span><span class="pct" id="prep-pilule-pct"></span></span>
+    <svg class="ico" aria-hidden="true"><use href="/icones.svg#haut"/></svg>
+  </button>
+  <div id="prep-liste" class="liste verre">
+    <div class="liste-tete">
+      <h2 id="prep-titre">Preparing</h2>
+      <button type="button" id="prep-replier" class="fermer" aria-expanded="true" aria-controls="prep-liste" aria-label="Collapse the list of videos being prepared"><svg class="ico" aria-hidden="true"><use href="/icones.svg#bas"/></svg></button>
+    </div>
+    <ul id="prep-lignes"></ul>
+  </div>
+</section>
+
+<!-- ================================================================ dialogs -->
+<dialog id="dlg-videos" class="dlg" aria-labelledby="t-nouvelle">
+  <form method="dialog" class="dlg-corps">
+    <div class="dlg-tete">
+      <div>
+        <h2 id="t-nouvelle">New video</h2>
+        <p>Voices are separated, lines written out and characters recognised, all on this computer.</p>
+      </div>
+      <button value="fermer" class="fermer" aria-label="Close"><svg class="ico" aria-hidden="true"><use href="/icones.svg#fermer"/></svg></button>
+    </div>
+    <div data-formulaire="dlg"></div>
+    <div class="dlg-actions">
+      <button value="fermer" class="btn grand">Close</button>
+      <button type="button" id="btn-preparer" class="btn noir grand">Prepare</button>
+    </div>
+  </form>
+</dialog>
+
+<template id="modele-formulaire">
+  <label class="etiquette-champ">Link (YouTube…)
+    <input data-champ="lien" class="champ" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+  </label>
+  <label class="etiquette-champ">or a file on this computer
+    <input data-champ="fichier" type="file" accept="video/*,.mkv,.mov,.avi">
+  </label>
+  <fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px">
+    <legend class="etiquette-champ" style="padding:0;margin-bottom:8px">Keep one scene <small>(optional)</small></legend>
+    <div class="trois-champs">
+      <label class="etiquette-champ">Start <input data-champ="debut" class="champ" placeholder="0:00" autocomplete="off"></label>
+      <label class="etiquette-champ">End <input data-champ="fin" class="champ" placeholder="2:30" autocomplete="off"></label>
+      <label class="etiquette-champ">Characters <input data-champ="persos" class="champ" type="number" min="1" max="12" placeholder="auto"></label>
+    </div>
+  </fieldset>
+  <p class="aide">For a full film, keep a single scene (1 to 5 min). Preparing a 2-minute scene takes 1 to 3 minutes; the first time, the models are downloaded (about 3 GB).</p>
+</template>
+
+<dialog id="dlg-prep" class="dlg large" aria-labelledby="t-prep">
+  <div class="dlg-corps">
+    <div class="dlg-tete">
+      <div>
+        <h2 id="t-prep">Preparing</h2>
+        <p id="prep-sous-titre" class="num"></p>
+      </div>
+      <button type="button" class="fermer" data-fermer aria-label="Close"><svg class="ico" aria-hidden="true"><use href="/icones.svg#fermer"/></svg></button>
+    </div>
+    <ol class="etapes-prep" id="prep-etapes"></ol>
+    <details id="prep-details">
+      <summary>Log</summary>
+      <pre id="nv-journal" class="journal"></pre>
+    </details>
+    <div class="dlg-actions">
+      <button type="button" id="prep-annuler" class="lien gauche">Cancel this preparation</button>
+      <button type="button" class="btn grand" data-fermer aria-label="Back to the library"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Library</button>
+      <button type="button" id="prep-ouvrir" class="btn noir grand" disabled>When ready: who is in the room?</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlg-export" class="dlg large" aria-labelledby="t-export">
+  <div class="dlg-corps" id="ex-vue-attente">
+    <div class="dlg-tete">
+      <div><h2 id="t-export">Exporting the video…</h2><p id="ex-attente-resume"></p></div>
+    </div>
+    <div class="export-attente"><span class="tourne" aria-hidden="true"></span>Mixing your takes over the background. It takes a few seconds.</div>
+  </div>
+
+  <div class="dlg-corps" id="ex-vue-fini" hidden>
+    <div class="dlg-tete">
+      <div><h2>Your dubbed video is ready</h2><p id="ex-fini-resume" class="num"></p></div>
+      <button type="button" class="fermer" data-fermer aria-label="Close"><svg class="ico" aria-hidden="true"><use href="/icones.svg#fermer"/></svg></button>
+    </div>
+    <div class="export-video"><video id="ex-video" controls preload="metadata"></video></div>
+    <div class="entete-actions">
+      <a id="ex-dl-mp4" class="btn noir grand" download>Download the dubbed video (.mp4)</a>
+      <a id="ex-dl-wav" class="btn grand" download>Sound only (.wav)</a>
+    </div>
+    <div><p class="aide">Also saved in</p><p id="ex-chemin" class="export-chemin"></p></div>
+    <div style="border-top:1px solid var(--filet);border-bottom:1px solid var(--filet);padding:6px 0">
+      <button type="button" id="ex-vers-options" class="retour" style="color:var(--encre);font-size:15px;font-weight:600;min-height:44px"><svg class="ico" aria-hidden="true"><use href="/icones.svg#droite"/></svg>Export again with other options</button>
+    </div>
+    <div class="entete-actions">
+      <button type="button" class="btn grand" data-fermer aria-label="Back to the studio"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Studio</button>
+      <button type="button" id="ex-biblio" class="btn grand" aria-label="Back to the library"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Library</button>
+    </div>
+    <div><button type="button" id="ex-nouvelle-seance" class="btn vif geant">Start a new dubbing session</button></div>
+  </div>
+
+  <form class="dlg-corps" id="ex-vue-options" hidden>
+    <div class="dlg-tete">
+      <div>
+        <button type="button" id="ex-retour" class="retour" aria-label="Back to: your dubbed video is ready"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Back</button>
+        <h2 id="ex-options-titre">Export again</h2>
+        <p id="export-resume" class="num"></p>
+      </div>
+      <button type="button" class="fermer" data-fermer aria-label="Close"><svg class="ico" aria-hidden="true"><use href="/icones.svg#fermer"/></svg></button>
+    </div>
+    <div>
+      <p class="titre-section">Voices</p>
+      <label class="option"><b>Original voices on lines not dubbed yet</b><small id="ex-originales-aide">Lines nobody recorded stay silent: only the background plays there.</small>
+        <span class="etat-option" aria-hidden="true"></span><input type="checkbox" id="ex-originales" class="interrupteur"></label>
+      <label class="option"><b>Match each take to the original loudness</b><small>Each take is turned up or down to the level of the line it replaces, so whispers and shouts sit right.</small>
+        <span class="etat-option" aria-hidden="true"></span><input type="checkbox" id="ex-niveau" class="interrupteur" checked></label>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--filet);padding-top:16px">
+      <p class="titre-section">Volumes</p>
+      <div class="reglage">
+        <div class="reglage-tete"><label for="ex-fond">Background</label><output id="ex-fond-val" for="ex-fond">100 %</output></div>
+        <input type="range" id="ex-fond" min="0" max="1.5" step="0.05" value="1">
+        <p class="aide">Music, effects and ambience, without the voices. 0 % is silence, 100 % is as in the film, up to 150 %.</p>
+      </div>
+      <div class="reglage">
+        <div class="reglage-tete"><label for="ex-voix">Voices</label><output id="ex-voix-val" for="ex-voix">100 %</output></div>
+        <input type="range" id="ex-voix" min="0" max="2" step="0.05" value="1">
+        <p class="aide">Your takes. 100 % is as recorded, up to 200 %.</p>
+      </div>
+    </div>
+    <div class="resume-export">
+      <p class="titre-section">The new file will contain</p>
+      <p id="ex-contenu"></p>
+      <small>Always: the take you kept on each line (else its first take), the original picture untouched, a soft limiter so loud moments don't crackle. Saved as a new .mp4 and .wav next to the first export, which stays.</small>
+    </div>
+    <div class="dlg-actions" style="border-top:1px solid var(--filet);padding-top:16px">
+      <button type="button" id="ex-defaut" class="lien gauche" style="text-decoration:none;color:var(--texte2)">Reset to my export defaults</button>
+      <button type="button" class="btn grand" id="ex-annuler-options">Cancel</button>
+      <button type="submit" id="btn-lancer-export" class="btn noir grand">Export again</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-revue" class="dlg" aria-labelledby="t-revue">
+  <div class="dlg-corps">
+    <div class="dlg-tete">
+      <div><h2 id="t-revue">Done!</h2><p id="revue-resume" class="num"></p></div>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" id="revue-ecouter" class="btn grand"><svg class="ico" aria-hidden="true"><use href="/icones.svg#lecture"/></svg><span>Listen back</span></button>
+      <button type="button" id="revue-refaire" class="btn grand">Try again</button>
+      <button type="button" id="revue-garder" class="btn noir grand">Keep it</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- microphone requested BEFORE fullscreen: the browser prompt in fullscreen breaks the session -->
+<!-- delete a video: nothing is erased, the folder moves to .corbeille (trash) -->
+<dialog id="dlg-supprimer" class="dlg petit" aria-labelledby="t-supprimer" aria-describedby="supprimer-texte">
+  <div class="dlg-corps">
+    <div class="dlg-tete"><div><h2 id="t-supprimer">Delete this video?</h2><p id="supprimer-texte">It goes to the bin; you can restore it for now.</p></div></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn grand" data-fermer autofocus>Cancel</button>
+      <button type="button" id="supprimer-ok" class="btn noir grand">Delete</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlg-corbeille" class="dlg" aria-labelledby="t-corbeille">
+  <div class="dlg-corps">
+    <div class="dlg-tete"><div><h2 id="t-corbeille">Bin</h2><p>Deleted videos. Restore one to put it back in the library.</p></div>
+      <button type="button" class="fermer" data-fermer aria-label="Close"><svg class="ico" aria-hidden="true"><use href="/icones.svg#fermer"/></svg></button></div>
+    <ul id="liste-corbeille" class="liste-corbeille"></ul>
+  </div>
+</dialog>
+
+<!-- switching pass while pass 3 is recording: ask first -->
+<dialog id="dlg-changer" class="dlg" aria-labelledby="t-changer">
+  <div class="dlg-corps">
+    <div class="dlg-tete"><div><h2 id="t-changer">Stop the recording?</h2><p>This run is not kept: the takes you had before stay as they were.</p></div></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn grand gauche" data-fermer>Keep recording</button>
+      <button type="button" id="changer-ok" class="btn noir grand">Stop and switch</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlg-micro" class="dlg" aria-labelledby="t-micro" data-etat="demande">
+  <div class="dlg-corps">
+    <div class="dlg-tete">
+      <div>
+        <h2 id="t-micro">Allow the microphone before we go fullscreen</h2>
+        <p id="dm-chapo"></p>
+      </div>
+    </div>
+    <div class="micro-etat" data-pour-etat="ok">
+      <label class="sr" for="dm-micro">Microphone</label>
+      <select id="dm-micro"></select>
+      <span class="niveau-micro" id="dm-niveau" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    </div>
+    <!-- steps written by app.js (etapesMicro): they depend on the browser and on the error -->
+    <ol id="dm-etapes" class="dm-etapes" data-pour-etat="refuse"></ol>
+    <p id="dm-msg" class="aide" aria-live="polite"></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn grand gauche" data-fermer aria-label="Back to the method"><svg class="ico" aria-hidden="true"><use href="/icones.svg#retour"/></svg>Back</button>
+      <button type="button" id="dm-sans" class="btn grand" data-pour-etat="refuse">Continue without the microphone</button>
+      <button type="button" id="dm-autoriser" class="btn noir grand" data-pour-etat="demande">Allow the microphone</button>
+      <button type="button" id="dm-reessayer" class="btn noir grand" data-pour-etat="refuse">Try again</button>
+      <button type="button" id="dm-go" class="btn noir grand" data-pour-etat="ok">Go fullscreen <svg class="ico" aria-hidden="true"><use href="/icones.svg#agrandir"/></svg></button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="commun.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

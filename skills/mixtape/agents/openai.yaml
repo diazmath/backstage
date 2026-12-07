@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mixtape"
+  short_description: "A DJ mix where a friend's best phrases drop right before the beat."
+  default_prompt: "Use $mixtape: Make a birthday mix with my friend's best lines from this video on the drops"

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lines</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 10 10%22><circle cx=%225%22 cy=%225%22 r=%224%22 fill=%22%2300E0FF%22/></svg>">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ecrans.css">
+<link rel="stylesheet" href="pages.css">
+</head>
+<body class="page">
+<nav id="barre" data-barre-video="lines" aria-label="Video"></nav>
+<header class="page-tete"><h1>Lines</h1><span id="titre" class="sous seulement-imprime"></span></header>
+<main class="contenu">
+  <div class="outils">
+    <label class="etiquette-champ">Who <select id="qui"></select></label>
+    <label class="etiquette-champ">Search <input id="cherche" type="search" class="champ" placeholder="Search for a word…" autocomplete="off"></label>
+    <label class="taille">Text size <output id="taille-val" for="taille">100 %</output><input type="range" id="taille" min="0.8" max="2.2" step="0.1" value="1"></label>
+    <span class="espace"></span>
+    <span id="compte"></span>
+    <button id="imprimer" class="btn"><svg class="ico" aria-hidden="true"><use href="/icones.svg#imprimer"/></svg>Print</button>
+  </div>
+  <p class="aide">Click a line to open it in the studio.</p>
+  <div id="script" class="script"></div>
+</main>
+<script src="commun.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+let projet;
+const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+const memo = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch (_) { return null; } };
+
+let ouvert;
+async function charger() {
+  [projet, { ouvert }] = await Promise.all(["/api/projet", "/api/projets"].map(async (u) => (await fetch(u)).json()));
+  barreVideo($("#barre"), { dossier: ouvert, titre: projet.titre, actif: "lines" });
+  if (projet.aucun) { $("#script").textContent = "No video is open in the studio."; return; }
+  $("#titre").textContent = projet.titre; // printed under "Lines" (the bar is not printed)
+  document.title = `Lines · ${projet.titre}`;
+  const sel = $("#qui"), avant = sel.value || memo("repliques-qui") || "";
+  sel.innerHTML = "";
+  sel.add(new Option("Everyone", ""));
+  const doubleurs = [...new Set(projet.personnages.map((p) => p.doubleur).filter(Boolean))].sort();
+  for (const d of doubleurs) sel.add(new Option(`${d}: all their characters`, "@" + d));
+  for (const p of projet.personnages) sel.add(new Option(p.doubleur ? `${nomAffiche(p)} (${p.doubleur})` : nomAffiche(p), p.id));
+  sel.value = avant;
+  if (sel.value !== avant) sel.value = "";
+  rendre();
+}
+
+function rendre() {
+  const persoDe = (id) => projet.personnages.find((p) => p.id === id) || { nom: "?", couleur: "#888" };
+  const filtre = $("#qui").value, mot = $("#cherche").value.trim().toLowerCase();
+  const div = $("#script");
+  div.innerHTML = "";
+  let n = 0;
+  for (const r of projet.repliques) {
+    const p = persoDe(r.perso);
+    if (filtre.startsWith("@") ? p.doubleur !== filtre.slice(1) : filtre && r.perso !== filtre) continue;
+    if (mot && !r.text.toLowerCase().includes(mot)) continue;
+    n++;
+    const ligne = document.createElement("button");
+    ligne.type = "button";
+    ligne.className = "r";
+    ligne.style.setProperty("--c", p.couleur);
+    ligne.innerHTML = `<span class="t">${fmt(r.start)}</span><span class="qui-parle"><i class="pastille"></i><span></span><small></small></span>
+      <span class="texte"></span>`;
+    ligne.querySelector(".qui-parle span").textContent = nomAffiche(p);
+    ligne.querySelector(".qui-parle small").textContent = p.doubleur ? `dubbed by ${p.doubleur}` : "";
+    ligne.querySelector(".texte").textContent = r.text.trim();
+    // the studio opens on this line in the same tab (navigating should not open new windows)
+    ligne.onclick = () => {
+      try { sessionStorage.setItem("doublage-aller", r.id); } catch (_) {}
+      location.href = `/#/v/${encodeURIComponent(ouvert)}/studio`;
+    };
+    div.append(ligne);
+  }
+  $("#compte").textContent = `${n} line${n > 1 ? "s" : ""}`;
+}
+
+const taille = (v) => {
+  document.documentElement.style.setProperty("--taille", v);
+  $("#taille-val").textContent = `${Math.round(v * 100)} %`;
+  $("#taille").style.setProperty("--rempli", `${((v - 0.8) / 1.4) * 100}%`);
+};
+$("#taille").value = memo("repliques-taille") || 1;
+taille($("#taille").value);
+$("#taille").oninput = (e) => { taille(e.target.value); memo("repliques-taille", e.target.value); };
+$("#qui").onchange = (e) => { memo("repliques-qui", e.target.value); rendre(); };
+$("#cherche").oninput = rendre;
+$("#imprimer").onclick = () => window.print();
+canal.onmessage = ({ data }) => { if (data.type === "maj") charger(); };
+charger();
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Karaoke"
+  short_description: "Any song, any link, turned into a beat-synced karaoke video for tonight's party."
+  default_prompt: "Use $karaoke: Make a karaoke video of this YouTube link for our party"

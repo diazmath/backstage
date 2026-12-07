@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Characters</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 10 10%22><circle cx=%225%22 cy=%225%22 r=%224%22 fill=%22%2300E0FF%22/></svg>">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ecrans.css">
+<link rel="stylesheet" href="pages.css">
+</head>
+<body class="page">
+<nav id="barre" data-barre-video="characters" aria-label="Video"></nav>
+<header class="page-tete"><h1>Characters</h1></header>
+<main class="contenu">
+  <div class="outils-perso">
+    <button id="melanger" class="btn noir grand"><svg class="ico" aria-hidden="true"><use href="/icones.svg#melanger"/></svg>Deal the roles at random</button>
+    <ul id="resume" class="resume-equipe" aria-label="Lines per dubber"></ul>
+  </div>
+  <div id="cartes" class="cartes-casting"></div>
+  <p id="vide" class="vide-etat" hidden></p>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script src="commun.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+let projet, equipe = [];
+const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+
+async function charger() {
+  let ouvert;
+  [projet, { personnes: equipe }, { ouvert }] = await Promise.all(
+    ["/api/projet", "/api/equipe", "/api/projets"].map(async (u) => (await fetch(u)).json()));
+  barreVideo($("#barre"), { dossier: ouvert, titre: projet.titre, actif: "characters" });
+  if (projet.aucun) { $("#vide").hidden = false; $("#vide").textContent = "No video is open in the studio."; return; }
+  document.title = `Characters · ${projet.titre}`;
+  rendre();
+}
+
+async function sauver() {
+  await fetch("/api/projet", { method: "PUT", body: JSON.stringify({ personnages: projet.personnages }) });
+  canal.postMessage({ type: "maj" });
+}
+
+const lignesDe = (p) => projet.repliques.filter((r) => r.perso === p.id);
+const doublee = (r) => projet.prises.some((x) => x.replique === r.id);
+
+function rendreResume() {
+  const ul = $("#resume");
+  ul.innerHTML = "";
+  if (!equipe.length) {
+    ul.innerHTML = `<li>Add the dubbers' first names in Settings, on the library page, to deal the roles.</li>`;
+    $("#melanger").disabled = true;
+    return;
+  }
+  for (const n of equipe) {
+    const persos = projet.personnages.filter((p) => p.doubleur === n);
+    const nb = persos.reduce((s, p) => s + lignesDe(p).length, 0);
+    const li = document.createElement("li");
+    li.innerHTML = `<b></b>${persos.length} character${persos.length > 1 ? "s" : ""} · ${nb} line${nb > 1 ? "s" : ""}`;
+    li.firstChild.textContent = n;
+    ul.append(li);
+  }
+  $("#melanger").disabled = false;
+  // outside a session, this is where roles are changed: "Shuffle again" once roles are dealt
+  const distribue = projet.personnages.some((p) => p.doubleur);
+  $("#melanger").className = distribue ? "btn grand" : "btn noir grand";
+  $("#melanger").innerHTML = `${ico("melanger")}${distribue ? "Shuffle again" : "Deal the roles at random"}`;
+}
+
+/** The dubber's first name, in the character's colour, is itself the selector. */
+function remplirPilule(sel, p) {
+  sel.innerHTML = "";
+  const noms = [...equipe];
+  if (p.doubleur && !noms.includes(p.doubleur)) noms.push(p.doubleur);
+  for (const n of noms) sel.add(new Option(n, n));
+  sel.add(new Option("Nobody", "-"));
+  sel.value = p.doubleur || "-";
+  sel.classList.toggle("vide", !p.doubleur);
+}
+
+function rendre() {
+  rendreResume();
+  const grille = $("#cartes");
+  grille.innerHTML = "";
+  // biggest roles first
+  const persos = [...projet.personnages].sort((a, b) => lignesDe(b).length - lignesDe(a).length);
+  for (const p of persos) {
+    const lignes = lignesDe(p);
+    const faites = lignes.filter(doublee).length;
+    const parole = lignes.reduce((s, r) => s + r.end - r.start, 0);
+    const longue = [...lignes].sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
+    const c = document.createElement("article");
+    c.className = "carte-role verre";
+    c.style.setProperty("--c", p.couleur);
+    c.dataset.id = p.id;
+    c.innerHTML = `<div class="photo grain"><img alt="" loading="lazy"><span class="quand"></span>
+        <button type="button" class="fleche g">${ico("gauche")}</button><button type="button" class="fleche d">${ico("droite")}</button></div>
+      <div class="corps">
+        <div class="nom-ligne"><i class="pastille"></i><label class="sr" for="nom-${p.id}">Character name</label><input id="nom-${p.id}" class="nom-perso" spellcheck="false"></div>
+        <div class="par"><span>dubbed by</span><span class="pilule-qui"><select></select>${ico("bas")}</span></div>
+        <p class="stats">${lignes.length} line${lignes.length > 1 ? "s" : ""} · ${parole.toFixed(0)} s of speech · ${faites}/${lignes.length} dubbed</p>
+        <div class="barre-progres"><i style="width:${lignes.length ? (100 * faites) / lignes.length : 0}%"></i></div>
+        <p class="citation"></p>
+      </div>`;
+    // photo: a moment where the character speaks; the arrows step from one of their lines to the next
+    const img = c.querySelector("img"), quand = c.querySelector(".quand");
+    img.onerror = () => { img.hidden = true; };
+    const moments = lignes.map((r) => +((r.start + r.end) / 2).toFixed(2));
+    const montrer = (t) => { img.hidden = false; img.src = urlPhoto(t); quand.textContent = fmt(t).replace(/\.\d$/, ""); };
+    montrer(momentPhoto(projet, p));
+    const pas = (d) => {
+      if (!moments.length) return;
+      let i = moments.findIndex((m) => m >= momentPhoto(projet, p) - 0.01);
+      if (i < 0) i = 0;
+      p.vignette = moments[(i + d + moments.length) % moments.length];
+      montrer(p.vignette);
+      sauver();
+    };
+    const [g, d] = c.querySelectorAll(".fleche");
+    g.setAttribute("aria-label", `Previous frame of ${nomAffiche(p)}`);
+    d.setAttribute("aria-label", `Next frame of ${nomAffiche(p)}`);
+    g.onclick = () => pas(-1);
+    d.onclick = () => pas(1);
+
+    const nom = c.querySelector(".nom-perso");
+    nom.value = nomAffiche(p);
+    nom.onchange = () => { p.nom = nom.value.trim() || p.nom; sauver(); };
+    nom.onkeydown = (e) => { if (e.key === "Enter") nom.blur(); };
+
+    const sel = c.querySelector("select");
+    sel.setAttribute("aria-label", `Who dubs ${nomAffiche(p)}`);
+    remplirPilule(sel, p);
+    sel.onchange = () => {
+      if (sel.value === "-") delete p.doubleur; else p.doubleur = sel.value;
+      sauver(); rendre();
+    };
+    c.querySelector(".citation").textContent = longue ? `“${longue.text.trim()}”` : "";
+    grille.append(c);
+  }
+  $("#vide").hidden = persos.length > 0;
+  $("#vide").textContent = "No characters.";
+}
+
+// Slot-machine style draw: names spin in each pill, then stop one by one.
+$("#melanger").onclick = () => {
+  if (!equipe.length) return;
+  tirerAuSort(projet, equipe);
+  rendre();
+  sauver();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  [...document.querySelectorAll(".carte-role select")].forEach((sel, k) => {
+    const final = sel.value;
+    sel.disabled = true;
+    const h = setInterval(() => { sel.value = equipe[Math.floor(Math.random() * equipe.length)]; }, 70);
+    setTimeout(() => { clearInterval(h); sel.value = final; sel.disabled = false; }, 600 + k * 250);
+  });
+};
+
+canal.onmessage = ({ data }) => { if (data.type === "maj") charger(); };
+charger();
+</script>
+</body>
+</html>

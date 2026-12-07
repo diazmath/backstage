@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Party album</title>
+<script src="/theme/theme.js"></script>
+<style>
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/booth/fonts/Inter-latin.woff2) format("woff2"); }
+:root { --bg:#fff; --ink:#0A0A0A; --ink-text:#fff; --paper:#F4F4F0; --muted:#4a4a46; --line:#e6e6e0; --control:#dcdcd6;
+  --accent:#00E0FF; --accent-ink:#0A0A0A; --radius:18px; --font:Inter; --display:Inter; --dw:600; --dt:-0.044em; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body { font-family: var(--font), system-ui, sans-serif; -webkit-font-smoothing: antialiased; padding: 40px 48px 64px; }
+h1, p { margin: 0; }
+a { color: inherit; }
+.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; margin-bottom: 32px; }
+.label { font-size: 15px; font-weight: 600; }
+.caption { font-size: 13px; color: var(--muted); }
+.title { font-family: var(--display), var(--font), sans-serif; font-size: 60px; font-weight: var(--dw); letter-spacing: var(--dt); line-height: 1.05; margin-top: 14px; }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pill-paper { background: var(--paper); border-radius: 26px; padding: 6px 14px; font-size: 13px; color: var(--muted); }
+.ghost { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border: 1px solid var(--control); border-radius: 26px; background: var(--bg); color: var(--ink); font: 500 15px var(--font), sans-serif; text-decoration: none; cursor: pointer; }
+.ghost.sel { border: 2px solid var(--ink); font-weight: 600; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
+.tile { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
+.tile .pic { background: var(--paper); border-radius: var(--radius); aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 14px; overflow: hidden; }
+.tile img { max-width: 100%; max-height: 100%; display: block; box-shadow: 0 0 0 1px var(--line); }
+.tile:focus-visible .pic { outline: 2px solid var(--ink); outline-offset: 3px; }
+.tile.new .pic { box-shadow: inset 0 0 0 3px var(--accent); }
+.meta { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.meta b { color: var(--ink); font-weight: 600; }
+.empty { padding: 120px 0; text-align: center; color: var(--muted); font-size: 18px; }
+#view { position: fixed; inset: 0; background: var(--bg); display: none; flex-direction: column; padding: 24px 48px 32px; z-index: 5; }
+#view.on { display: flex; }
+#view .img { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px 0; }
+#view img { max-width: 100%; max-height: 100%; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); }
+#show { position: fixed; inset: 0; background: var(--paper); display: none; z-index: 10; cursor: none; }
+#show.on { display: block; }
+#show img { position: absolute; inset: 40px 48px 96px; width: calc(100% - 96px); height: calc(100% - 136px); object-fit: contain; opacity: 0; transition: opacity .8s ease; }
+#show img.on { opacity: 1; }
+#show .foot { position: absolute; left: 48px; right: 48px; bottom: 32px; display: flex; justify-content: space-between; align-items: center; }
+#show .bar { width: 160px; height: 4px; border-radius: 2px; background: var(--control); overflow: hidden; }
+#show .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+#show.paused .bar i { background: var(--muted); }
+@media (max-width: 600px) { body { padding: 24px 16px 48px; } .title { font-size: 40px; } #view { padding: 16px; } .grid { grid-template-columns: repeat(2, 1fr); gap: 12px; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <div>
+    <div class="row"><span class="label">Photo booth</span><span class="pill-paper" id="event"></span></div>
+    <h1 class="title">The album</h1>
+  </div>
+  <div class="row">
+    <span class="caption" id="count"></span>
+    <div class="row" id="filters" role="group" aria-label="Format"></div>
+    <button type="button" class="ghost" id="show-btn">Slideshow · S</button>
+    <a class="ghost" href="/">← Booth</a>
+  </div>
+</div>
+<div class="grid" id="grid"></div>
+<p class="empty" id="empty" hidden>No photos yet. Kept photos show up here as soon as they're taken.</p>
+
+<div id="view" role="dialog" aria-modal="true" aria-label="Photo">
+  <div class="row" style="justify-content:space-between">
+    <span class="label" id="v-title"></span>
+    <div class="row">
+      <span class="caption">← → browse · Esc close</span>
+      <a class="ghost" id="v-dl" download>Download</a>
+      <button type="button" class="ghost" id="v-close">Close</button>
+    </div>
+  </div>
+  <div class="img"><img id="v-img" alt=""></div>
+</div>
+
+<div id="show" aria-label="Slideshow">
+  <img alt=""><img alt="">
+  <div class="foot">
+    <span class="label" id="s-title"></span>
+    <div class="row"><span class="caption" id="s-hint">SPACE pause · ← → browse · Esc exit</span><span class="bar"><i id="s-bar"></i></span></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* Party album: every kept photo of the event, newest first, refreshed every 5 s, with a fullscreen slideshow (S).
+   Served by booth.py at /album. */
+const T = window.THEME || {};
+(function applyTheme() {
+  const r = document.documentElement.style, set = (k, v) => { if (v !== undefined && v !== null) r.setProperty(k, v); };
+  set("--bg", T.bg); set("--ink", T.ink); set("--ink-text", T.inkText); set("--paper", T.paper); set("--muted", T.muted);
+  set("--line", T.line); set("--control", T.control); set("--accent", T.accent); set("--accent-ink", T.accentInk);
+  set("--radius", (T.radius ?? 18) + "px");
+  set("--font", T.font ? '"' + T.font + '"' : null); set("--display", T.displayFont ? '"' + T.displayFont + '"' : null);
+  set("--dw", T.displayWeight); set("--dt", T.displayTracking !== undefined ? T.displayTracking + "em" : null);
+  (T.fontCss || []).forEach((f) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/theme/" + f; document.head.appendChild(l); });
+})();
+const $ = (s) => document.querySelector(s);
+const NAMES = { landscape: "The Landscape", cover: "The Cover", coverxl: "The Cover XL", strip: "The Strip", print: "The Print", photo: "Photo" };
+let photos = [], filter = "all", seen = null, open = -1;
+
+const shown = () => photos.filter((p) => filter === "all" || p.format === filter);
+const nameOf = (p) => "No. " + String(p.num).padStart(3, "0") + " · " + (NAMES[p.format] || p.format) + " · " + p.time.replace("h", ":");
+
+function render() {
+  const list = shown(), grid = $("#grid");
+  $("#count").textContent = photos.length + (photos.length === 1 ? " photo" : " photos");
+  $("#empty").hidden = photos.length > 0;
+  $("#show-btn").disabled = !photos.length;
+  const formats = ["all", ...new Set(photos.map((p) => p.format))];
+  if (!formats.includes(filter)) filter = "all";
+  $("#filters").replaceChildren(...(formats.length > 2 ? formats : []).map((f) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ghost" + (f === filter ? " sel" : ""); b.textContent = f === "all" ? "All" : NAMES[f] || f;
+    b.onclick = () => { filter = f; render(); };
+    return b;
+  }));
+  grid.replaceChildren(...list.map((p, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tile" + (seen && !seen.has(p.file) ? " new" : "");
+    b.innerHTML = '<div class="pic"><img loading="lazy" alt=""></div><div class="meta"><b></b><span></span></div>';
+    b.querySelector("img").src = "/photos/" + encodeURIComponent(p.file);
+    b.querySelector("img").alt = nameOf(p);
+    b.querySelector("b").textContent = "No. " + String(p.num).padStart(3, "0");
+    b.querySelector("span").textContent = (NAMES[p.format] || p.format) + " · " + p.time.replace("h", ":");
+    b.onclick = () => view(i);
+    return b;
+  }));
+}
+
+async function load() {
+  try {
+    const r = await fetch("/api/photos", { cache: "no-store" });
+    const d = await r.json();
+    $("#event").textContent = d.event || "";
+    const changed = d.photos.map((p) => p.file).join() !== photos.map((p) => p.file).join();
+    if (seen === null) seen = new Set(d.photos.map((p) => p.file));
+    if (changed) {
+      const before = new Set(photos.map((p) => p.file)), cur = show && photos[show.i];
+      photos = d.photos; render();
+      if (show) {
+        photos.filter((p) => !before.has(p.file)).forEach((p) => show.pending.push(p.file));
+        const at = cur ? photos.findIndex((p) => p.file === cur.file) : -1;
+        show.i = at >= 0 ? at : 0;
+        if (!photos.length) stopShow();
+      }
+    }
+  } catch (e) { /* booth stopped: keep what is shown */ }
+}
+
+function view(i) {
+  const list = shown();
+  if (!list.length) return;
+  open = (i + list.length) % list.length;
+  const p = list[open], src = "/photos/" + encodeURIComponent(p.file);
+  $("#v-img").src = src; $("#v-img").alt = nameOf(p);
+  $("#v-title").textContent = nameOf(p);
+  $("#v-dl").href = src; $("#v-dl").setAttribute("download", p.file);
+  $("#view").classList.add("on");
+  $("#v-close").focus();
+}
+function close() { $("#view").classList.remove("on"); open = -1; }
+$("#v-close").onclick = close;
+document.addEventListener("keydown", (e) => {
+  if (open < 0) return;
+  if (e.key === "Escape") close();
+  else if (e.key === "ArrowRight") view(open + 1);
+  else if (e.key === "ArrowLeft") view(open - 1);
+});
+
+/* ---------- fullscreen slideshow: every photo in turn (all formats), a new photo jumps the queue ---------- */
+const SLIDE_MS = 6000;
+let show = null; // { i, paused, t0, timer, raf, pending: [] }
+function slide(i) {
+  if (!photos.length) return;
+  show.i = (i + photos.length) % photos.length;
+  const p = photos[show.i], imgs = document.querySelectorAll("#show img");
+  const next = imgs[0].classList.contains("on") ? imgs[1] : imgs[0], cur = next === imgs[0] ? imgs[1] : imgs[0];
+  const go = () => { next.classList.add("on"); cur.classList.remove("on"); };
+  next.onload = go; next.onerror = go;
+  next.src = "/photos/" + encodeURIComponent(p.file); next.alt = nameOf(p);
+  $("#s-title").textContent = nameOf(p);
+  show.t0 = performance.now();
+}
+function tick() {
+  if (!show) return;
+  const k = show.paused ? (show.held || 0) : Math.min(1, (performance.now() - show.t0) / SLIDE_MS);
+  $("#s-bar").style.width = k * 100 + "%";
+  if (!show.paused && k >= 1) {
+    const fresh = show.pending.shift();
+    slide(fresh ? photos.findIndex((p) => p.file === fresh) : show.i + 1);
+  }
+  show.raf = requestAnimationFrame(tick);
+}
+function startShow() {
+  if (show || !photos.length) return;
+  close();
+  show = { i: 0, paused: false, pending: [] };
+  $("#show").classList.add("on"); $("#show").classList.remove("paused");
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  slide(0); tick();
+}
+function stopShow() {
+  if (!show) return;
+  cancelAnimationFrame(show.raf); show = null;
+  $("#show").classList.remove("on");
+  document.querySelectorAll("#show img").forEach((im) => im.classList.remove("on"));
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("#show-btn").focus();
+}
+function pauseShow() {
+  show.paused = !show.paused;
+  if (show.paused) show.held = Math.min(1, (performance.now() - show.t0) / SLIDE_MS);
+  else show.t0 = performance.now() - (show.held || 0) * SLIDE_MS;
+  $("#show").classList.toggle("paused", show.paused);
+}
+$("#show-btn").onclick = startShow;
+$("#show").onclick = stopShow;
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) stopShow(); });
+document.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  if (show) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.key === "Escape" || e.key === "s" || e.key === "S") stopShow();
+    else if (e.key === " ") pauseShow();
+    else if (e.key === "ArrowRight") slide(show.i + 1);
+    else if (e.key === "ArrowLeft") slide(show.i - 1);
+  } else if ((e.key === "s" || e.key === "S") && open < 0) startShow();
+}, true);
+
+load();
+setInterval(() => { if (open < 0) load(); }, 5000);
+</script>
+</body>
+</html>

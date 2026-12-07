@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dubbing"
+  short_description: "Dub any movie scene with friends, with a scrolling rhythm band and an MP4 export."
+  default_prompt: "Use $dubbing: Let's dub the diner scene from this movie with my friends tonight"

@@ -1,0 +1,25 @@
+name: Something broke
+description: A skill failed or gave a wrong result
+labels: [bug]
+body:
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Skill
+      options: [dubbing, karaoke, mixtape, photobooth, other]
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Agent and system
+      placeholder: Claude Code 2.x on macOS 15, Codex on Windows 11…
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you asked and what happened
+      description: Paste the error message if there is one.
+    validations:
+      required: true

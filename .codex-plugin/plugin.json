@@ -1,0 +1,37 @@
+{
+  "name": "backstage",
+  "description": "No more boring parties. Your AI agent sets up the karaoke, the photo booth, the movie dubbing and a DJ mix with your friend's voice, all on your laptop. More skills coming soon.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Mathieu Diaz",
+    "url": "https://github.com/diazmath"
+  },
+  "homepage": "https://github.com/diazmath/backstage",
+  "repository": "https://github.com/diazmath/backstage",
+  "license": "MIT",
+  "keywords": [
+    "party",
+    "karaoke",
+    "dubbing",
+    "photo-booth",
+    "dj",
+    "music",
+    "video",
+    "local-first"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Backstage",
+    "shortDescription": "No more boring parties",
+    "longDescription": "No more boring parties. Your AI agent sets up the karaoke, the photo booth, the movie dubbing and a DJ mix with your friend's voice, all on your laptop. More skills coming soon.",
+    "developerName": "Mathieu Diaz",
+    "category": "Creativity",
+    "websiteURL": "https://github.com/diazmath/backstage",
+    "defaultPrompt": [
+      "Let's dub the diner scene from this movie with my friends tonight",
+      "Make a karaoke video of this YouTube link for our party",
+      "Make a birthday mix with my friend's best lines from this video on the drops",
+      "Set up a photo booth for my party tonight"
+    ]
+  }
+}

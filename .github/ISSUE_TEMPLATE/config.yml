@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and party photos
+    url: https://github.com/diazmath/backstage/discussions
+    about: Ask how to use a skill, or show what you made with it.

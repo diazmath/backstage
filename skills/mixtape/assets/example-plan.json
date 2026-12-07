@@ -1,0 +1,28 @@
+{
+ "name": "Birthday mix",
+ "bpm": 126,
+ "tracks": [
+  {"id": "alpha", "title": "Track Alpha", "file": "tracks/alpha.wav", "bpm": 126, "drops": [30.476, 76.19]},
+  {"id": "beta", "title": "Track Beta", "file": "tracks/beta.wav", "bpm": 124, "drops": [30.968, 92.903]}
+ ],
+ "segments": [
+  {"id": "alpha", "track": "alpha", "deck": "a", "anchor_bar": -16, "at": 0,
+   "clips": [{"from": -16, "to": 32, "fade_in": 1.5},
+             {"from": 32, "to": 40, "fade_out_bars": 8, "highpass": 200}]},
+  {"id": "beta", "track": "beta", "deck": "b", "at": {"segment": "alpha", "bar": 40},
+   "loop_in": {"bar": -8, "length": 2, "host": "alpha", "host_bars": 8},
+   "clips": [{"from": -6, "to": null, "fade_out": 3}]}
+ ],
+ "phrases": [
+  {"type": "over", "file": "phrases/01__*.wav", "segment": "alpha", "bar": -12},
+  {"type": "over", "file": "phrases/03__*.wav", "segment": "alpha", "bar": -8},
+  {"type": "before_drop", "file": "phrases/02__*.wav", "segment": "alpha", "bar": 0, "word": 1.08},
+  {"type": "over", "file": "phrases/05__*.wav", "segment": "alpha", "bar": 8},
+  {"type": "before_drop", "file": "phrases/04__*.wav", "segment": "alpha", "bar": 24, "word": 0.48},
+  {"type": "chop", "segment": "beta", "bar": 0,
+   "hits": [[0, 0, "phrases/04__*.wav", 1.0], [0, 2, "phrases/04__*.wav", 1.0], [1, 0, "phrases/04__*.wav", 1.2]]},
+  {"type": "chain", "segment": "beta", "bar": 8, "until": {"segment": "beta", "bar": 12},
+   "files": ["phrases/01__*.wav", "phrases/03__*.wav"], "duck": 0.45},
+  {"type": "before_drop", "file": "phrases/06__*.wav", "segment": "beta", "bar": 32, "word": 0.38, "word2": 0.72}
+ ]
+}

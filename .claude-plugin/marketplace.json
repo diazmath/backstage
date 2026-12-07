@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "backstage",
+  "owner": {
+    "name": "Mathieu Diaz",
+    "url": "https://github.com/diazmath"
+  },
+  "metadata": {
+    "description": "No more boring parties. Your AI agent sets up the karaoke, the photo booth, the movie dubbing and a DJ mix with your friend's voice, all on your laptop. More skills coming soon.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "backstage",
+      "source": "./",
+      "description": "Recommended: every Backstage skill in one plugin (dubbing, karaoke, mixtape, photobooth).",
+      "version": "1.0.0",
+      "license": "MIT",
+      "keywords": [
+        "party",
+        "karaoke",
+        "dubbing",
+        "photo-booth",
+        "dj",
+        "music",
+        "video",
+        "local-first"
+      ]
+    },
+    {
+      "name": "dubbing",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/dubbing"
+      ],
+      "description": "Dub any movie scene with friends, with a scrolling rhythm band and an MP4 export.",
+      "version": "1.0.0",
+      "category": "party",
+      "license": "MIT"
+    },
+    {
+      "name": "karaoke",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/karaoke"
+      ],
+      "description": "Any song, any link, turned into a beat-synced karaoke video for tonight's party.",
+      "version": "1.0.0",
+      "category": "party",
+      "license": "MIT"
+    },
+    {
+      "name": "mixtape",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/mixtape"
+      ],
+      "description": "A DJ mix where a friend's best phrases drop right before the beat.",
+      "version": "1.0.0",
+      "category": "music",
+      "license": "MIT"
+    },
+    {
+      "name": "photobooth",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/photobooth"
+      ],
+      "description": "Turn any laptop and webcam into a party photo booth with countdowns, strips and a live album.",
+      "version": "1.0.0",
+      "category": "party",
+      "license": "MIT"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+name: Skill idea
+description: Suggest a new skill for Backstage
+labels: [skill-idea]
+body:
+  - type: input
+    id: prompt
+    attributes:
+      label: What would you say to your agent?
+      placeholder: "Make a quiz night with questions about my friends"
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What do you get at the end?
+    validations:
+      required: true
+  - type: input
+    id: who
+    attributes:
+      label: Who is it for?
+      placeholder: Birthday, wedding, team night, family…

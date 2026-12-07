@@ -1,0 +1,4 @@
+interface:
+  display_name: "Photobooth"
+  short_description: "Turn any laptop and webcam into a party photo booth with countdowns, strips and a live album."
+  default_prompt: "Use $photobooth: Set up a photo booth for my party tonight"
