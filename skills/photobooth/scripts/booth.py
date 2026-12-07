@@ -9,7 +9,7 @@ Standard library only; Python 3.8+ on macOS, Windows and Linux.
 The event folder (default ~/Photobooth/<event-slug>) holds:
     event.json   event name and booth label (written on first launch, edited by hand afterwards)
     theme/       optional own art direction: theme.js, its fonts and images/ (logo, background, frame);
-                 without it the Studio style is used
+                 without it the default Color field look is used
     album/       every kept photo, numbered 001-cover-23h41.jpg, 002-strip-23h45.jpg…
 """
 import argparse
@@ -28,7 +28,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 
 SKILL = Path(__file__).resolve().parent.parent
 BOOTH = SKILL / "assets" / "booth"
-STUDIO = SKILL / "assets" / "themes" / "studio"
+DEFAULT_THEME = SKILL / "assets" / "themes" / "studio"
 MAX_PHOTO = 40 * 1024 * 1024
 FORMATS = {"landscape", "cover", "coverxl", "strip", "print"}
 mimetypes.add_type("font/woff2", ".woff2")
@@ -118,7 +118,7 @@ def make_handler(event_dir, port):
             if path.startswith("/theme/"):
                 rel = path[len("/theme/"):]
                 found = inside(theme, rel) if (theme / "theme.js").is_file() else None
-                return self.file(found or inside(STUDIO, rel) or inside(BOOTH, rel))
+                return self.file(found or inside(DEFAULT_THEME, rel) or inside(BOOTH, rel))
             if path == "/api/info":
                 cfg = config()
                 return self.json(200, {"event": cfg.get("event", ""), "booth": cfg.get("booth", ""), "next": next_number(album)})
@@ -209,7 +209,7 @@ def main():
     except OSError as e:
         sys.exit(f"Port {a.port} is busy ({e}). Try --port {a.port + 1}.")
     url = f"http://localhost:{a.port}"
-    theme = "own art direction (theme/theme.js)" if (event_dir / "theme" / "theme.js").is_file() else "Studio style"
+    theme = "own art direction (theme/theme.js)" if (event_dir / "theme" / "theme.js").is_file() else "Color field (default look)"
     print(f"Photo booth for {cfg['event']!r} · {theme}")
     print(f"  booth page:  {url}")
     print(f"  album page:  {url}/album")

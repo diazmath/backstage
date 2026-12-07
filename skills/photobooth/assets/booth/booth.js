@@ -5,18 +5,12 @@
 const T = window.THEME || {};
 const $ = (s) => document.querySelector(s), $$ = (s) => Array.from(document.querySelectorAll(s));
 
-/* ---------- theme ---------- */
-(function applyTheme() {
-  const r = document.documentElement.style, set = (k, v) => { if (v !== undefined && v !== null) r.setProperty(k, v); };
-  set("--bg", T.bg); set("--ink", T.ink); set("--ink-text", T.inkText); set("--paper", T.paper); set("--muted", T.muted);
-  set("--line", T.line); set("--control", T.control); set("--accent", T.accent); set("--accent-ink", T.accentInk);
-  set("--camera", T.camera); set("--radius", (T.radius ?? 18) + "px");
-  set("--font", T.font ? '"' + T.font + '"' : null); set("--display", T.displayFont ? '"' + T.displayFont + '"' : null);
-  set("--dw", T.displayWeight); set("--dt", T.displayTracking !== undefined ? T.displayTracking + "em" : null);
-  (T.fontCss || []).forEach((f) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/theme/" + f; document.head.appendChild(l); });
-})();
-const P = Object.assign({ bg: "#FFFFFF", text: "#0A0A0A", muted: "#4a4a46", masthead: "" }, T.print || {});
-const DISPLAY = T.displayFont || T.font || "Inter", UI = T.font || "Inter", DW = T.displayWeight || 600;
+/* ---------- theme (look.js has already turned it into CSS variables) ---------- */
+const L = window.LOOK || { event: "#2F2AE8", eventInk: "#FFFFFF", eventOnBg: "#2F2AE8", caps: (t) => String(t).toUpperCase() };
+const P = Object.assign({ bg: "#FFFFFF", text: "#0E0E0E", muted: "#5C5C5C", masthead: "" }, T.print || {});
+const DISPLAY = T.displayFont || T.font || "Inter", UI = T.font || "Inter", DW = T.displayWeight || 800;
+const DT = T.displayTracking ?? -0.065, R = Number(T.radius) || 0;
+const HW = DW >= 700 ? 700 : DW; // weight of the headline and the countdown line
 const strings = (list, fallback) => { const ok = (list || []).filter((s) => typeof s === "string" && s.trim()); return ok.length ? ok : fallback; };
 const COUNT_LINES = strings(T.countLines, ["Nobody blink."]);
 const HEADLINES = strings(T.headlines, ["They were there."]);
@@ -34,7 +28,7 @@ function loadImg(rel) {
 }
 async function loadImages() {
   [IMG.logo, IMG.bg, IMG.frame] = await Promise.all([loadImg(T.logo), loadImg(T.backgroundImage), loadImg(T.frameOverlay)]);
-  if (IMG.logo) { $("#home-logo").src = IMG.logo.src; $("#home-logo").hidden = false; $("#home-label").hidden = true; }
+  if (IMG.logo) { $("#home-logo").src = IMG.logo.src; $("#home-logo").hidden = false; $("#home-label").hidden = true; fitEvent(); }
   if (IMG.bg) {
     const r = document.documentElement.style, k = Number(T.backgroundScrim);
     r.setProperty("--bg-image", 'url("' + IMG.bg.src + '")');
@@ -48,7 +42,7 @@ const imgSize = (im) => [im.naturalWidth || 300, im.naturalHeight || 150];
 function drawLogo(x, right, bottom, maxW, maxH, plate) {
   if (!IMG.logo) return 0;
   const [iw, ih] = imgSize(IMG.logo), k = Math.min(maxW / iw, maxH / ih), w = iw * k, h = ih * k, p = plate ? Math.round(maxH * 0.25) : 0;
-  if (plate) { x.fillStyle = P.bg; x.beginPath(); roundRect(x, right - w - 2 * p, bottom - h - 2 * p, w + 2 * p, h + 2 * p, Math.min(T.radius ?? 18, p + 6)); x.fill(); }
+  if (plate) { x.fillStyle = P.bg; x.beginPath(); roundRect(x, right - w - 2 * p, bottom - h - 2 * p, w + 2 * p, h + 2 * p, Math.min(R, p + 6)); x.fill(); }
   x.drawImage(IMG.logo, right - w - p, bottom - h - p, w, h);
   return w + 2 * p;
 }
@@ -64,8 +58,8 @@ const FMT = {
   landscape: { name: "The Landscape", ar: 3 / 2, shots: 1, meta: "1 photo · 3:2", desc: "Wide, the whole gang in the frame." },
   cover: { name: "The Cover", ar: 4 / 5, shots: 1, meta: "1 photo · 4:5", desc: "You on the cover, with a random headline." },
   coverxl: { name: "The Cover XL", ar: 3 / 2, shots: 1, meta: "1 photo · 3:2", desc: "The magazine cover, wide." },
-  strip: { name: "The Strip", ar: 4 / 3, shots: 3, meta: "3 photos · strip", desc: "The classic photo booth, three poses in a row." },
-  print: { name: "The Print", ar: 1, shots: 1, meta: "1 photo · square", desc: "A clean snapshot, white border, date and time." },
+  strip: { name: "The Strip", ar: 4 / 3, shots: 3, meta: "3 photos", desc: "The classic photo booth, three poses in a row." },
+  print: { name: "The Print", ar: 1, shots: 1, meta: "1 photo · 1:1", desc: "A clean snapshot, white border, date and time." },
 };
 const FMT_IDS = Object.keys(FMT);
 const MAX_TAKES = 3, RETURN_S = 12;
@@ -115,15 +109,40 @@ function fit() { const k = Math.min(innerWidth / 1280, innerHeight / 720); docum
 addEventListener("resize", fit); fit();
 
 function renderHome() {
-  $("#home-event").textContent = info.event || "";
-  $("#home-event").style.display = info.event ? "" : "none";
-  $("#home-date").textContent = [info.booth, longDate(new Date())].filter(Boolean).join(" · ");
+  $("#home-event").textContent = L.caps(info.event || "Photo booth");
+  $("#home-date").textContent = [longDate(new Date()), info.booth].filter(Boolean).join(" · ");
   $("#home-headline").textContent = T.headline || "Get in the frame.";
-  $("#home-lead").textContent = T.lead || "";
-  const chips = $("#home-chips"); chips.textContent = "";
-  offered().forEach((k) => { const s = document.createElement("span"); s.textContent = FMT[k].name; chips.appendChild(s); });
+  renderTiles(); fitEvent();
   // without a camera, SPACE belongs to the camera button: Start loses its key tag
   $("#start-btn").disabled = !camOk; $("#start-btn").classList.toggle("nokey", !camOk);
+  $("#home-live-label").textContent = camOk ? "Live" : "No camera"; $("#home-live-tag").classList.toggle("off", !camOk);
+}
+// the event name as large as it fits in the plane (no word cut, no overflow)
+function fitEvent() {
+  const el = $("#home-event"), box = el.parentElement;
+  if (!box.clientHeight) return;
+  let size = 104;
+  for (; size > 36; size -= 4) {
+    el.style.fontSize = size + "px";
+    if (el.scrollWidth <= box.clientWidth + 1 && el.scrollHeight <= box.clientHeight + 1) break;
+  }
+  el.style.fontSize = size + "px";
+}
+// the home tiles: one per offered format, the selected one in the event colour; ← → change it
+function renderTiles() {
+  const box = $("#home-tiles"), list = offered();
+  box.style.setProperty("--n", list.length);
+  box.style.setProperty("--tile-size", list.length <= 3 ? "26px" : list.length === 4 ? "22px" : "19px");
+  if (box.dataset.list !== list.join()) {
+    box.dataset.list = list.join(); box.textContent = "";
+    list.forEach((k, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "tile"; b.dataset.homeFmt = k; b.tabIndex = -1;
+      [["em", String(i + 1).padStart(2, "0")], ["b", FMT[k].name], ["span", FMT[k].meta]].forEach(([t, v]) => { const e = document.createElement(t); e.textContent = v; b.appendChild(e); });
+      box.appendChild(b);
+    });
+  }
+  $$(".tile").forEach((t, i) => t.classList.toggle("sel", i === fmtIdx));
+  $("#start-hint").style.visibility = list.length > 1 ? "" : "hidden";
 }
 
 /* ---------- camera ---------- */
@@ -225,22 +244,23 @@ function cropRect(w, h, ar) {
 const homeC = $("#home-live"), homeX = homeC.getContext("2d");
 const countC = $("#count-live"), countX = countC.getContext("2d");
 let lastPrev = 0;
+// the camera in a panel W x H, the selected format's frame clear and the rest under a light veil.
+// cover = fill the panel (home); otherwise the whole frame is kept in view (countdown).
+function drawFramed(x, W, H, ar, cover) {
+  const d = srcDims(), r = cropRect(d.w, d.h, ar);
+  let s = Math.max(W / d.w, H / d.h);
+  if (!cover) s = Math.min(s, W / r.w, H / r.h);
+  x.fillStyle = cover ? (T.camera || "#1A1920") : (T.paper || "#EDEDED"); x.fillRect(0, 0, W, H);
+  if (!video.videoWidth) return;
+  drawCam(x, W / 2, H / 2, s, !!cfg.mirror);
+  const fw = Math.min(W, r.w * s), fh = Math.min(H, r.h * s), fx = (W - fw) / 2, fy = (H - fh) / 2;
+  const cw = Math.min(W, d.w * s), ch = Math.min(H, d.h * s), cx = (W - cw) / 2, cy = (H - ch) / 2;
+  x.save(); x.beginPath(); x.rect(cx, cy, cw, ch); x.rect(fx, fy, fw, fh);
+  x.fillStyle = "rgba(255,255,255,.34)"; x.fill("evenodd"); x.restore();
+}
 function liveLoop(t) {
-  const d = srcDims();
-  if (screen === "home" && video.videoWidth) {
-    const W = homeC.width, H = homeC.height, s = Math.max(W / d.w, H / d.h);
-    homeX.fillStyle = T.camera || "#2a2a28"; homeX.fillRect(0, 0, W, H);
-    drawCam(homeX, W / 2, H / 2, s, !!cfg.mirror);
-  }
-  if (screen === "count") {
-    const W = 1280, H = 552, r = cropRect(d.w, d.h, FMT[fmt].ar), s = Math.min((W - 64) / r.w, (H - 32) / r.h);
-    countX.clearRect(0, 0, W, H); // the camera sits on the page background, no grey around it
-    if (video.videoWidth) {
-      const gw = r.w * s, gh = r.h * s, gx = (W - gw) / 2, gy = (H - gh) / 2;
-      countX.save(); countX.beginPath(); roundRect(countX, gx, gy, gw, gh, T.radius ?? 18); countX.clip();
-      drawCam(countX, W / 2, H / 2, s, !!cfg.mirror); countX.restore();
-    }
-  }
+  if (screen === "home" && video.videoWidth) drawFramed(homeX, homeC.width, homeC.height, FMT[offered()[fmtIdx]].ar, true);
+  if (screen === "count") drawFramed(countX, countC.width, countC.height, FMT[fmt].ar, false);
   if (screen === "formats" && video.videoWidth && t - lastPrev > 250) { lastPrev = t; updatePreviews(); }
   requestAnimationFrame(liveLoop);
 }
@@ -250,15 +270,21 @@ function roundRect(x, l, t, w, h, r) { if (x.roundRect) x.roundRect(l, t, w, h, 
 function buildCards() {
   const box = $("#cards"); box.textContent = "";
   const list = offered(); box.style.setProperty("--n", list.length);
-  list.forEach((k) => {
-    const f = FMT[k], b = document.createElement("button"); b.type = "button"; b.className = "card"; b.dataset.fmt = k;
+  box.style.setProperty("--tile-size", list.length <= 3 ? "26px" : list.length === 4 ? "22px" : "19px");
+  list.forEach((k, i) => {
+    const f = FMT[k], b = document.createElement("button"); b.type = "button"; b.className = "card"; b.dataset.fmt = k; b.tabIndex = -1;
     const vis = document.createElement("div"); vis.className = "vis"; vis.appendChild(document.createElement("canvas"));
-    const txt = document.createElement("div"); txt.className = "col"; txt.style.gap = "6px";
-    [["meta", f.meta], ["name", f.name], ["desc", f.desc]].forEach(([c, v]) => { const s = document.createElement("span"); s.className = c; s.textContent = v; txt.appendChild(s); });
-    b.append(vis, txt); box.appendChild(b);
+    const num = document.createElement("em"); num.textContent = String(i + 1).padStart(2, "0");
+    const name = document.createElement("b"); name.className = "name"; name.textContent = f.name;
+    const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = f.meta;
+    b.append(num, vis, name, meta); box.appendChild(b);
   });
 }
-function renderFormats() { $$(".card").forEach((c, i) => c.classList.toggle("sel", i === fmtIdx)); }
+function renderFormats() {
+  $$(".card").forEach((c, i) => c.classList.toggle("sel", i === fmtIdx));
+  const f = FMT[offered()[fmtIdx]] || FMT.cover;
+  $("#fmt-name").textContent = f.name; $("#fmt-desc").textContent = f.meta + ". " + f.desc;
+}
 let prevTitle = null; const prevFrame = document.createElement("canvas");
 function updatePreviews() {
   const d = srcDims(), sc = Math.min(1, 640 / Math.max(d.w, d.h));
@@ -280,8 +306,9 @@ function chooseFormat(k) { fmt = k; takes = []; lastTitle = rand(HEADLINES, last
 function startTake() {
   clearTimers(); series = []; show("count");
   const n = FMT[fmt].shots;
-  $("#count-info").textContent = FMT[fmt].name + (n > 1 ? " · burst of " + n : "");
-  $("#bars").innerHTML = "<span></span>".repeat(n);
+  // squares: the shots of the burst (The Strip), or the takes so far for a single photo
+  $("#bars").innerHTML = "<span></span>".repeat(n > 1 ? n : MAX_TAKES);
+  if (n === 1) $$("#bars span").forEach((sq, i) => sq.classList.toggle("done", i < takes.length));
   shotLoop(0);
 }
 function shotLoop(i) {
@@ -289,16 +316,16 @@ function shotLoop(i) {
   if (i >= n) { takes.push(n === 1 ? series[0] : series.slice()); pick = takes.length - 1; later(openChoose, 450); return; }
   if (i === 0) { lastLine = rand(COUNT_LINES, lastLine); $("#count-text").textContent = COUNT_LINES[lastLine]; }
   else $("#count-text").textContent = "Pose " + (i + 1) + ". Switch it up.";
-  $("#count-step").textContent = n === 1 ? "Take " + (takes.length + 1) + " of " + MAX_TAKES : "Photo " + (i + 1) + " / " + n;
+  $("#count-step").textContent = FMT[fmt].name + " · " + (n === 1 ? "Take " + (takes.length + 1) + " of " + MAX_TAKES : "Photo " + (i + 1) + " of " + n);
   let left = Math.max(1, i === 0 ? cfg.d1 : cfg.d2);
   const num = $("#count-num");
   const tick = () => {
     if (left <= 0) {
       num.textContent = ""; num.classList.add("empty");
-      capture(); $$("#bars span")[i].classList.add("done");
+      capture(); $$("#bars span")[n === 1 ? takes.length : i].classList.add("done");
       later(() => shotLoop(i + 1), 650); return;
     }
-    num.classList.remove("empty", "pop"); num.textContent = left; void num.offsetWidth; num.classList.add("pop");
+    num.classList.remove("empty", "pop"); num.classList.toggle("two", left > 9); num.textContent = left; void num.offsetWidth; num.classList.add("pop");
     if (left <= 3) beep(left === 1 ? 990 : 660);
     left--; later(tick, 1000);
   };
@@ -375,7 +402,10 @@ function font(x, size, weight, family, track) {
   if ("letterSpacing" in x) x.letterSpacing = (track || 0) + "px";
   x.font = (weight || 400) + " " + size + "px \"" + (family || UI) + "\", sans-serif";
 }
-function display(x, size) { font(x, size, DW, DISPLAY, size * (T.displayTracking ?? -0.044)); }
+// the event name and masthead (heavy, tight), the headline (bold), the small caps lines (date, number)
+function display(x, size) { font(x, size, DW, DISPLAY, size * DT); }
+function heading(x, size) { font(x, size, HW, DISPLAY, size * -0.045); }
+function smallCaps(x, size) { font(x, size, 700, UI, size * 0.14); }
 function fitSize(x, text, size, maxW, min) { for (; size > min; size -= 4) { display(x, size); if (x.measureText(text).width <= maxW) break; } display(x, size); return size; }
 // cuts the text with "…" so it fits maxW in the current font
 function ellipsize(x, text, maxW) {
@@ -406,120 +436,100 @@ function wrapBalanced(x, text, maxW) {
   return best;
 }
 // the largest size at which the text fits in maxLines lines; the last line is cut with "…" at the minimum size
-function fitLines(x, text, maxW, size, min, maxLines) {
+function fitLines(x, text, maxW, size, min, maxLines, face = display) {
   let lines;
   for (;; size -= 4) {
-    display(x, size); lines = wrapBalanced(x, text, maxW);
+    face(x, size); lines = wrapBalanced(x, text, maxW);
     if ((lines.length <= maxLines && lines.every((l) => x.measureText(l).width <= maxW)) || size <= min) break;
   }
   if (lines.length > maxLines) { lines = lines.slice(0, maxLines); lines[maxLines - 1] += " " + text.split(" ").slice(lines.join(" ").split(" ").length).join(" "); }
   lines = lines.map((l) => ellipsize(x, l, maxW));
   return { size, lines };
 }
-function scrim(x, W, H, top, bottom) {
+// darkens the bottom of a full-bleed photo so white text reads on it
+function scrim(x, W, H, from, bottom) {
   const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "rgba(0,0,0," + top + ")"); g.addColorStop(0.3, "rgba(0,0,0,0)"); g.addColorStop(0.55, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0," + bottom + ")");
+  g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(from, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0," + bottom + ")");
   x.fillStyle = g; x.fillRect(0, 0, W, H);
 }
-// headline at the bottom, the end of the sentence highlighted in the accent colour (as in the mockup)
+// the random headline, white, bottom left, up to 3 balanced lines
 function headline(x, text, left, bottom, maxW, size, min) {
-  let { size: sz, lines } = fitLines(x, text, maxW, size, min, 3);
-  display(x, sz);
-  // never leave the highlighted word alone on the last line: pull one word down from the line above
-  if (lines.length > 1 && !lines[lines.length - 1].includes(" ")) {
-    const prev = lines[lines.length - 2].split(" ");
-    if (prev.length > 1) {
-      const moved = prev.pop() + " " + lines[lines.length - 1];
-      if (x.measureText(moved).width <= maxW) { lines[lines.length - 2] = prev.join(" "); lines[lines.length - 1] = moved; }
-    }
-  }
-  const lh = sz * 1.08, last = lines[lines.length - 1], comma = text.lastIndexOf(", ");
-  let hl = comma > 0 ? text.slice(comma + 2) : last.split(" ").pop();
-  if (!last.endsWith(hl) || hl === last) hl = last.split(" ").pop();
-  x.textBaseline = "alphabetic"; let y = bottom - (lines.length - 1) * lh;
-  lines.forEach((ln, i) => {
-    x.fillStyle = "#FFFFFF";
-    if (i < lines.length - 1) { x.fillText(ln, left, y); y += lh; return; }
-    const pre = ln.slice(0, ln.length - hl.length), pw = x.measureText(pre).width, hw = x.measureText(hl).width;
-    x.fillText(pre, left, y);
-    x.fillStyle = T.accent || "#00E0FF"; x.fillRect(left + pw - sz * 0.06, y - sz * 0.86, hw + sz * 0.18, sz * 1.08);
-    x.fillStyle = T.accentInk || "#0A0A0A"; x.fillText(hl, left + pw + sz * 0.03, y);
-  });
+  const { size: sz, lines } = fitLines(x, text, maxW, size, min, 3, heading);
+  heading(x, sz); x.fillStyle = "#FFFFFF"; x.textBaseline = "alphabetic";
+  lines.forEach((ln, i) => x.fillText(ln, left, bottom - (lines.length - 1 - i) * sz * 1.04));
 }
-function mastheadText() { return P.masthead || (info.event || "Photo booth").toUpperCase(); }
-function topLine(x, W, meta, y) {
-  font(x, 26, 500, UI, 0.3); x.fillStyle = "rgba(255,255,255,.9)"; x.textBaseline = "top";
-  const right = "No. " + meta.num + " · " + meta.time, rw = x.measureText(right).width;
-  x.textAlign = "right"; x.fillText(right, W - 48, y);
-  x.textAlign = "left"; x.fillText(ellipsize(x, [info.event, shortDate(meta.at)].filter(Boolean).join(" · "), W - 96 - rw - 32), 48, y);
+// a line of small capitals: text on the left, text on the right
+function capsRow(x, left, right, y, l, r, size, color) {
+  smallCaps(x, size); x.fillStyle = color; x.textBaseline = "alphabetic";
+  const rw = r ? x.measureText(r).width : 0;
+  x.textAlign = "right"; if (r) x.fillText(r, right, y);
+  x.textAlign = "left"; x.fillText(ellipsize(x, l, right - left - rw - size * 2), left, y);
 }
+const eventName = () => L.caps(info.event || "Photo booth");
+const mastheadText = () => L.caps(P.masthead || info.event || "Photo booth");
+const dayCaps = (d) => shortDate(d).toUpperCase();
 function canvasOf(W, H, S) { const c = document.createElement("canvas"); c.width = Math.round(W * S); c.height = Math.round(H * S); const x = c.getContext("2d"); x.scale(S, S); return [c, x]; }
-function composeCover(shot, f, meta, S) {
-  const W = 1080, H = 1350, [c, x] = canvasOf(W, H, S);
-  x.drawImage(filtered(shot.canvas, 4 / 5, Math.round(W * S), f), 0, 0, W, H); scrim(x, W, H, 0.55, 0.7);
-  const m = mastheadText(), sz = fitSize(x, m, 190, W - 96, 60);
-  x.fillStyle = "#FFFFFF"; x.textBaseline = "top"; x.fillText(ellipsize(x, m, W - 88), 44, 40);
-  topLine(x, W, meta, 40 + sz * 0.95 + 18);
-  const lw = drawLogo(x, W - 48, H - 48, 200, 56, true);
-  headline(x, meta.title, 48, H - 56, lw ? Math.min(940, W - 96 - lw - 32) : 940, 96, 60);
+// The Cover and The Cover XL: the photo full bleed, the masthead band in the event colour on top, the headline below
+function coverLike(shot, f, meta, S, W, H, ar, k) {
+  const [c, x] = canvasOf(W, H, S), pad = Math.round(48 * k);
+  x.drawImage(filtered(shot.canvas, ar, Math.round(W * S), f), 0, 0, W, H); scrim(x, W, H, 0.55, 0.6);
+  const m = mastheadText(), sz = fitSize(x, m, Math.round(150 * k), W - 2 * pad, 56), cs = Math.round(22 * k);
+  const top = Math.round(40 * k), band = top + sz * 0.78 + Math.round(22 * k) + cs + Math.round(30 * k);
+  x.fillStyle = L.event; x.fillRect(0, 0, W, band);
+  display(x, sz); x.fillStyle = L.eventInk; x.textBaseline = "alphabetic"; x.fillText(ellipsize(x, m, W - 2 * pad), pad - sz * 0.04, top + sz * 0.74);
+  const left = [P.masthead ? info.event : "", dayCaps(meta.at)].filter(Boolean).join(" · ").toUpperCase();
+  capsRow(x, pad, W - pad, band - Math.round(30 * k), left, "NO. " + meta.num + " · " + meta.time, cs, L.eventInk);
+  const lw = drawLogo(x, W - pad, H - pad, 200 * k, 56 * k, true);
+  headline(x, meta.title, pad, H - pad, (W - 2 * pad) * (ar < 1 ? 1 : 0.75) - (lw ? lw + 32 : 0), Math.round(84 * k), 48);
   return c;
 }
-function composeCoverXL(shot, f, meta, S) {
-  const W = 1500, H = 1000, [c, x] = canvasOf(W, H, S);
-  x.drawImage(filtered(shot.canvas, 3 / 2, Math.round(W * S), f), 0, 0, W, H); scrim(x, W, H, 0.55, 0.7);
-  const m = mastheadText(), sz = fitSize(x, m, 170, 1100, 60);
-  x.fillStyle = "#FFFFFF"; x.textBaseline = "top"; x.fillText(ellipsize(x, m, W - 88), 44, 36);
-  topLine(x, W, meta, 36 + sz * 0.95 + 16);
-  const lw = drawLogo(x, W - 48, H - 48, 220, 56, true);
-  headline(x, meta.title, 48, H - 52, Math.min(1100, W - 96 - (lw ? lw + 32 : 0)), 92, 56);
-  return c;
-}
+function composeCover(shot, f, meta, S) { return coverLike(shot, f, meta, S, 1080, 1350, 4 / 5, 1); }
+function composeCoverXL(shot, f, meta, S) { return coverLike(shot, f, meta, S, 1500, 1000, 3 / 2, 1.1); }
+// The Landscape: the photo full bleed, the event name and the date in white at the bottom
 function composeLandscape(shot, f, meta, S) {
-  const W = 1500, H = 1000, [c, x] = canvasOf(W, H, S);
-  x.drawImage(filtered(shot.canvas, 3 / 2, Math.round(W * S), f), 0, 0, W, H); scrim(x, W, H, 0, 0.6);
-  const lw = drawLogo(x, W - 48, H - 88, 220, 56, true);
-  const { size, lines } = fitLines(x, info.event || "Photo booth", Math.min(1100, W - 96 - (lw ? lw + 32 : 0)), 72, 40, 2);
-  x.fillStyle = "#FFFFFF"; x.textBaseline = "alphabetic";
-  lines.forEach((ln, i) => x.fillText(ln, 48, H - 92 - (lines.length - 1 - i) * size * 1.08));
-  font(x, 26, 500, UI, 0.3); x.fillStyle = "rgba(255,255,255,.9)"; x.fillText(shortDate(meta.at) + " · " + meta.time, 50, H - 48);
-  x.textAlign = "right"; x.fillText("No. " + meta.num, W - 48, H - 48); x.textAlign = "left";
+  const W = 1500, H = 1000, [c, x] = canvasOf(W, H, S), pad = 56;
+  x.drawImage(filtered(shot.canvas, 3 / 2, Math.round(W * S), f), 0, 0, W, H); scrim(x, W, H, 0.5, 0.65);
+  const lw = drawLogo(x, W - pad, H - pad - 44, 220, 56, true);
+  const { size, lines } = fitLines(x, eventName(), Math.min(1100, W - 2 * pad - (lw ? lw + 32 : 0)), 104, 44, 2);
+  display(x, size); x.fillStyle = "#FFFFFF"; x.textBaseline = "alphabetic";
+  lines.forEach((ln, i) => x.fillText(ln, pad - size * 0.04, H - pad - 56 - (lines.length - 1 - i) * size * 0.9));
+  capsRow(x, pad, W - pad, H - pad, dayCaps(meta.at) + " · " + meta.time, "NO. " + meta.num, 24, "#FFFFFF");
   return c;
 }
+// The Strip: three 4:3 photos on paper, the footer filled with the event colour
 function composeStrip(list, f, meta, S) {
-  const W = 600, H = 1800, [c, x] = canvasOf(W, H, S), R = T.radius ?? 18;
+  const W = 600, H = 1800, [c, x] = canvasOf(W, H, S), m = 38, pw = W - 2 * m, ph = Math.round(pw * 3 / 4), gap = 26;
   x.fillStyle = P.bg; x.fillRect(0, 0, W, H);
   list.forEach((sh, i) => {
-    const top = 40 + i * 412;
-    x.save(); x.beginPath(); roundRect(x, 40, top, 520, 390, R * 0.6); x.clip();
-    x.drawImage(filtered(sh.canvas, 4 / 3, Math.round(520 * S), f), 40, top, 520, 390); x.restore();
+    const top = m + i * (ph + gap);
+    x.save(); x.beginPath(); roundRect(x, m, top, pw, ph, R * 0.6); x.clip();
+    x.drawImage(filtered(sh.canvas, 4 / 3, Math.round(pw * S), f), m, top, pw, ph); x.restore();
   });
-  // footer: name and date as one block, centred in the space under the photos
-  const { size, lines } = fitLines(x, info.event || "Photo booth", 520, 76, 36, 2), lh = size * 1.1;
-  const block = lines.length * lh + 56, top = 1300 + (H - 40 - 1300 - block) / 2;
-  x.fillStyle = T.accent || "#00E0FF"; x.fillRect(40, top - 28, 64, 6);
-  drawLogo(x, W - 40, top - 22, 200, 48, false);
-  x.fillStyle = P.text; x.textBaseline = "alphabetic";
-  lines.forEach((ln, i) => x.fillText(ln, 40, top + size * 0.9 + i * lh));
-  font(x, 24, 500, UI, 0.2); x.fillStyle = P.muted; const dy = top + lines.length * lh + 40;
-  x.fillText(shortDate(meta.at) + " · " + meta.time, 40, dy);
-  x.textAlign = "right"; x.fillStyle = P.text; x.fillText("No. " + meta.num, W - 40, dy); x.textAlign = "left";
+  const ft = m + 3 * ph + 2 * gap + 13, fp = 44;
+  x.fillStyle = L.event; x.fillRect(0, ft, W, H - ft);
+  const { size, lines } = fitLines(x, eventName(), W - 2 * fp, 104, 40, 3);
+  display(x, size); x.fillStyle = L.eventInk; x.textBaseline = "alphabetic";
+  lines.forEach((ln, i) => x.fillText(ln, fp - size * 0.04, ft + fp + size * 0.74 + i * size * 0.9));
+  drawLogo(x, W - fp, H - fp - 48, 200, 64, false);
+  capsRow(x, fp, W - fp, H - fp, dayCaps(meta.at) + " · " + meta.time, "NO. " + meta.num, 22, L.eventInk);
   return c;
 }
+// The Print: a square photo on paper, the event name and the date in ink below
 function composePrint(shot, f, meta, S) {
   const W = 1080, H = 1350, [c, x] = canvasOf(W, H, S);
   x.fillStyle = P.bg; x.fillRect(0, 0, W, H);
-  x.drawImage(filtered(shot.canvas, 1, Math.round(960 * S), f), 60, 60, 960, 960);
-  const lw = drawLogo(x, W - 60, H - 108, 220, 64, false);
-  const { size, lines } = fitLines(x, info.event || "Photo booth", lw ? 960 - lw - 32 : 960, 76, 40, 2);
-  x.fillStyle = P.text; x.textBaseline = "alphabetic";
-  lines.forEach((ln, i) => x.fillText(ln, 58, H - 108 - (lines.length - 1 - i) * size * 1.08));
-  font(x, 26, 500, UI, 0.2); x.fillStyle = P.muted; x.fillText(shortDate(meta.at) + " · " + meta.time, 60, H - 60);
-  x.textAlign = "right"; x.fillStyle = P.text; x.fillText("No. " + meta.num, W - 60, H - 60); x.textAlign = "left";
+  x.save(); x.beginPath(); roundRect(x, 60, 60, 960, 960, R * 0.6); x.clip();
+  x.drawImage(filtered(shot.canvas, 1, Math.round(960 * S), f), 60, 60, 960, 960); x.restore();
+  const lw = drawLogo(x, W - 60, H - 112, 220, 64, false);
+  const { size, lines } = fitLines(x, eventName(), lw ? 960 - lw - 32 : 960, 104, 44, 2);
+  display(x, size); x.fillStyle = P.text; x.textBaseline = "alphabetic";
+  lines.forEach((ln, i) => x.fillText(ln, 60 - size * 0.04, H - 116 - (lines.length - 1 - i) * size * 0.9));
+  capsRow(x, 60, W - 60, H - 60, dayCaps(meta.at) + " · " + meta.time, "NO. " + meta.num, 24, P.muted);
   return c;
 }
 const SIZES = { landscape: [1500, 1000], coverxl: [1500, 1000], cover: [1080, 1350], print: [1080, 1350], strip: [600, 1800] };
 // width of the photo inside each layout, to avoid upscaling a small camera picture too much
-const PHOTO_W = { landscape: 1500, coverxl: 1500, cover: 1080, print: 960, strip: 520 };
+const PHOTO_W = { landscape: 1500, coverxl: 1500, cover: 1080, print: 960, strip: 524 };
 function composeAt(k, take, f, meta, S) {
   const c = k === "cover" ? composeCover(take, f, meta, S) : k === "coverxl" ? composeCoverXL(take, f, meta, S)
     : k === "landscape" ? composeLandscape(take, f, meta, S) : k === "print" ? composePrint(take, f, meta, S) : composeStrip(take, f, meta, S);
@@ -538,25 +548,31 @@ function outputScale(t) {
 /* ---------- choose ---------- */
 function openChoose() {
   const n = takes.length;
-  $("#choose-step").textContent = "Take " + n + " of " + MAX_TAKES;
+  $("#choose-step").textContent = "Step 3 / 3 · Take " + n + " of " + MAX_TAKES;
   $("#choose-title").textContent = n === 1 ? (fmt === "strip" ? "Do we keep the strip?" : "Do we keep it?") : "Which one do we keep?";
   $("#retake-btn").style.display = n < MAX_TAKES ? "" : "none";
+  $("#s-choose .plane-title").style.fontSize = "";
   renderChoose(); show("choose");
 }
 function renderChoose() {
   $$("[data-filter]").forEach((b) => b.classList.toggle("sel", b.dataset.filter === filter));
   const n = takes.length;
-  $("#choose-hint").textContent = (n > 1 ? "← → photo · " : "") + "↑ ↓ filter · R start over";
+  $("#choose-hint").textContent = n > 1 ? "← → photo" : FMT[fmt].name;
   const box = $("#shots"); box.textContent = "";
   for (let i = 0; i < MAX_TAKES; i++) {
     if (i >= n) {
-      const s = document.createElement("div"); s.className = "slot"; s.textContent = "Take " + (i + 1);
-      if (i === n) { s.appendChild(document.createElement("br")); s.appendChild(document.createTextNode("if you start over")); }
+      const s = document.createElement("div"); s.className = "slot";
+      const b = document.createElement("b"); b.textContent = "Take " + (i + 1); s.appendChild(b);
+      if (i === n) s.appendChild(document.createTextNode("If you start over (R)"));
       box.appendChild(s); continue;
     }
     const b = document.createElement("button"); b.type = "button"; b.className = "shot" + (i === pick ? " sel" : "");
     b.setAttribute("aria-label", "Pick take " + (i + 1));
-    b.appendChild(preview(takes[i], 378, 400));
+    // the preview is drawn at 1.5x; its shown size is fitted to the tile here (CSS can't size it from the grid)
+    const cv = preview(takes[i], 250, 470), k = Math.min(250 / cv.width, 470 / cv.height);
+    cv.style.width = Math.round(cv.width * k) + "px"; cv.style.height = Math.round(cv.height * k) + "px";
+    b.appendChild(cv);
+    const num = document.createElement("em"); num.textContent = String(i + 1).padStart(2, "0"); b.appendChild(num);
     const badge = document.createElement("span"); badge.className = "kept"; badge.textContent = "Selected"; b.appendChild(badge);
     b.addEventListener("click", () => { pick = i; renderChoose(); armIdle(); });
     box.appendChild(b);
@@ -567,10 +583,10 @@ function retake() { if (takes.length < MAX_TAKES) startTake(); }
 // discarding throws every take away, so it takes a second press within 3 s
 function discard() {
   if (discardArmed) { goHome(); return; }
-  const b = $("#discard-btn"); b.textContent = "Press again to discard"; b.classList.add("confirm");
+  $("#discard-label").textContent = "Press again to discard"; $("#discard-btn").classList.add("armed");
   discardArmed = setTimeout(disarmDiscard, 3000);
 }
-function disarmDiscard() { clearTimeout(discardArmed); discardArmed = null; const b = $("#discard-btn"); b.textContent = "Discard"; b.classList.remove("confirm"); }
+function disarmDiscard() { clearTimeout(discardArmed); discardArmed = null; $("#discard-label").textContent = "Discard"; $("#discard-btn").classList.remove("armed"); }
 
 /* ---------- keep: save in the album ---------- */
 function toBlob(c) { return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("no image"))), "image/jpeg", 0.92)); }
@@ -586,7 +602,11 @@ async function keep() {
     if (!r.ok) throw new Error(saved.error || "the booth server answered " + r.status);
     if (resUrl) URL.revokeObjectURL(resUrl);
     resUrl = URL.createObjectURL(blob); $("#res-img").src = resUrl;
-    $("#res-num").textContent = "Photo no. " + pad3(saved.num) + " saved";
+    $("#res-photo").classList.toggle("full", fmt === "cover"); // The Cover fills the 4:5 cell edge to edge
+    $("#res-num").textContent = pad3(saved.num);
+    $("#res-kept").textContent = "Kept · " + FMT[fmt].name;
+    $("#res-fmt").textContent = FMT[fmt].name + (fmt === "strip" ? "" : " " + FMT[fmt].meta.split("· ")[1]);
+    $("#res-filter").textContent = filter === "bw" ? "B&W" : "Natural";
     info.next = saved.num + 1; prevTitle = null;
     show("result"); startReturn(RETURN_S);
   } catch (e) {
@@ -601,7 +621,7 @@ function startReturn(sec) {
   clearTimers(); let left = sec;
   const step = () => {
     if (screen !== "result") return;
-    $("#res-back").textContent = "Back to home in " + left + " s";
+    $("#res-back").textContent = left + " s";
     $("#res-bar").style.width = (left / sec * 100) + "%";
     if (left <= 0) { goHome(); return; } left--; later(step, 1000);
   };
@@ -630,7 +650,8 @@ function back() {
   }
 }
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-act],[data-fmt],[data-filter]"); if (!b || b.disabled) return;
+  const b = e.target.closest("[data-act],[data-fmt],[data-filter],[data-home-fmt]"); if (!b || b.disabled) return;
+  if (b.dataset.homeFmt) { fmtIdx = offered().indexOf(b.dataset.homeFmt); renderTiles(); return; }
   if (b.dataset.fmt) { fmtIdx = offered().indexOf(b.dataset.fmt); renderFormats(); chooseFormat(b.dataset.fmt); return; }
   if (b.dataset.filter) { setFilter(b.dataset.filter); return; }
   const a = b.dataset.act;
@@ -647,6 +668,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "ArrowRight" || k === "ArrowLeft") {
     const dir = k === "ArrowRight" ? 1 : -1, n = offered().length;
     if (screen === "formats") { fmtIdx = (fmtIdx + dir + n) % n; renderFormats(); }
+    else if (screen === "home") { fmtIdx = (fmtIdx + dir + n) % n; renderTiles(); }
     else if (screen === "choose" && takes.length > 1) { pick = (pick + dir + takes.length) % takes.length; renderChoose(); }
   }
   else if ((k === "ArrowUp" || k === "ArrowDown") && screen === "choose") { e.preventDefault(); const i = FILTER_IDS.indexOf(filter); setFilter(FILTER_IDS[(i + (k === "ArrowDown" ? 1 : -1) + FILTER_IDS.length) % FILTER_IDS.length]); }
@@ -698,6 +720,8 @@ async function closeSettings() {
   if (camChanged || !camOk) await startCam();
 }
 $("#set-close").addEventListener("click", closeSettings);
+// the flash plays once: without this it would replay each time the countdown screen shows again
+$("#flash").addEventListener("animationend", () => $("#flash").classList.remove("go"));
 
 /* ---------- start ---------- */
 (async function start() {

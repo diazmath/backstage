@@ -14,11 +14,13 @@ Install it in Claude Code with `/plugin install photobooth --marketplace diazmat
 
 ## What it does
 
-1. Asks for the look (the clean Studio style or your own, see below) and the event name.
+1. Asks for the event colour (or your own art direction, see below) and the event name.
 2. Starts a small local server and opens the booth page in Chrome or Edge.
-3. Guests pick a format (The Landscape, The Cover, The Cover XL, The Strip, The Print), smile for a countdown with beeps, then keep their best take in Natural or B&W.
+3. Guests pick a format (The Landscape, The Cover, The Cover XL, The Strip, The Print), smile for a countdown with beeps and a flash, then keep their best take in Natural or B&W.
 4. Every kept photo is saved as a JPEG in the event's album folder on your computer.
 5. The album page shows every photo as it arrives, with a fullscreen slideshow for a TV or projector.
+
+By default the booth uses the Color field look. Each screen is a flat plane in your event colour next to the camera, with big Inter type on a strict grid, square tiles and a black Start bar. The strip footer and the cover masthead are printed in the same colour. Text on the colour switches between black and white, whichever reads better.
 
 Guests only need the keyboard: SPACE, the arrows and Esc. The host presses P for settings (camera, mirror, rotation, countdown, formats) and F for fullscreen.
 
@@ -26,20 +28,20 @@ Guests only need the keyboard: SPACE, the arrows and Esc. The host presses P for
 
 <table>
   <tr>
-    <td width="50%" valign="top"><a href="../../media/photobooth/screens/01-home.png"><img src="../../media/photobooth/screens/01-home.png" alt="Home screen with the live camera, in the default Studio style."></a><br><sub>Home screen with the live camera, in the default Studio style.</sub></td>
+    <td width="50%" valign="top"><a href="../../media/photobooth/screens/01-home.png"><img src="../../media/photobooth/screens/01-home.png" alt="Home screen in the default Color field look: the event colour plane, the live camera framed for the chosen format, and the format tiles."></a><br><sub>Home screen in the default Color field look: the event colour plane, the live camera framed for the chosen format, and the format tiles.</sub></td>
     <td width="50%" valign="top"><a href="../../media/photobooth/screens/02-formats.png"><img src="../../media/photobooth/screens/02-formats.png" alt="Choose a format, each card with a live preview."></a><br><sub>Choose a format, each card with a live preview.</sub></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><a href="../../media/photobooth/screens/03-countdown.png"><img src="../../media/photobooth/screens/03-countdown.png" alt="The countdown, with beeps and a new line each time."></a><br><sub>The countdown, with beeps and a new line each time.</sub></td>
+    <td width="50%" valign="top"><a href="../../media/photobooth/screens/03-countdown.png"><img src="../../media/photobooth/screens/03-countdown.png" alt="The countdown: a giant number in the colour plane, beeps and a new line each time."></a><br><sub>The countdown: a giant number in the colour plane, beeps and a new line each time.</sub></td>
     <td width="50%" valign="top"><a href="../../media/photobooth/screens/04-pick.png"><img src="../../media/photobooth/screens/04-pick.png" alt="Up to three takes: keep the best one, in Natural or B&amp;W."></a><br><sub>Up to three takes: keep the best one, in Natural or B&amp;W.</sub></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><a href="../../media/photobooth/screens/05-cover.png"><img src="../../media/photobooth/screens/05-cover.png" alt="The finished print: The Cover, with a random headline."></a><br><sub>The finished print: The Cover, with a random headline.</sub></td>
-    <td width="50%" valign="top"><a href="../../media/photobooth/screens/06-strip.png"><img src="../../media/photobooth/screens/06-strip.png" alt="The finished print: The Strip, three poses in a row."></a><br><sub>The finished print: The Strip, three poses in a row.</sub></td>
+    <td width="50%" valign="top"><a href="../../media/photobooth/screens/05-cover.png"><img src="../../media/photobooth/screens/05-cover.png" alt="The finished print: The Cover, with the event colour masthead and a random headline."></a><br><sub>The finished print: The Cover, with the event colour masthead and a random headline.</sub></td>
+    <td width="50%" valign="top"><a href="../../media/photobooth/screens/06-strip.png"><img src="../../media/photobooth/screens/06-strip.png" alt="The finished print: The Strip, three poses and a footer in the event colour."></a><br><sub>The finished print: The Strip, three poses and a footer in the event colour.</sub></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><a href="../../media/photobooth/screens/07-album.png"><img src="../../media/photobooth/screens/07-album.png" alt="The album page, newest first, with a fullscreen slideshow."></a><br><sub>The album page, newest first, with a fullscreen slideshow.</sub></td>
-    <td width="50%" valign="top"><a href="../../media/photobooth/screens/08-disco-home.png"><img src="../../media/photobooth/screens/08-disco-home.png" alt="Your own art direction: an 80s disco theme with its own font, logo and background."></a><br><sub>Your own art direction: an 80s disco theme with its own font, logo and background.</sub></td>
+    <td width="50%" valign="top"><a href="../../media/photobooth/screens/08-disco-home.png"><img src="../../media/photobooth/screens/08-disco-home.png" alt="Your own art direction: an 80s disco theme with its own colour, font, logo and background."></a><br><sub>Your own art direction: an 80s disco theme with its own colour, font, logo and background.</sub></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><a href="../../media/photobooth/screens/09-disco-cover.png"><img src="../../media/photobooth/screens/09-disco-cover.png" alt="The same theme on a print, with the logo and a party frame."></a><br><sub>The same theme on a print, with the logo and a party frame.</sub></td>
@@ -49,11 +51,12 @@ Guests only need the keyboard: SPACE, the arrows and Esc. The host presses P for
 
 ## Make it yours
 
-Give the agent one thing, such as a mood, a brand, colours, a logo or a picture, and it proposes the rest, shows you a mockup, and builds the booth once you approve. Your logo appears on the home screen and small on every photo; a background picture can sit behind the home and format screens; a transparent party frame can go over every photo. You can change the look again anytime.
+The quickest change is the event colour. Name one ("tomato red", "our club green", "black for a black-tie night") and the booth and every print use it. To go further, give the agent a mood, a brand, colours, a logo or a picture. It proposes the rest, shows you a mockup and builds the booth once you approve. Your logo goes on the colour plane and small on every photo, a background picture can fill the colour plane, and a transparent party frame can go over every photo. Open-licence fonts can replace Inter. You can change the look again at any time.
 
+- "Make the photo booth tomato red for our summer party."
 - "Make the photo booth 80s disco with neon pink."
 - "Use our wedding colours, sage and ivory, and this monogram as the logo."
-- "Tropical birthday: put this beach photo behind the home screen and this frame over every photo."
+- "Tropical birthday: put this beach photo on the home screen and this frame over every photo."
 
 ## Requirements
 

@@ -5,57 +5,82 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Party album</title>
 <script src="/theme/theme.js"></script>
+<script src="/booth/look.js"></script>
 <style>
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/booth/fonts/Inter-latin.woff2) format("woff2"); }
-:root { --bg:#fff; --ink:#0A0A0A; --ink-text:#fff; --paper:#F4F4F0; --muted:#4a4a46; --line:#e6e6e0; --control:#dcdcd6;
-  --accent:#00E0FF; --accent-ink:#0A0A0A; --radius:18px; --font:Inter; --display:Inter; --dw:600; --dt:-0.044em; }
+/* Color field, like the booth: colours and fonts come from theme.js through look.js */
+:root { --bg:#fff; --ink:#0E0E0E; --ink-text:#fff; --fog:#EDEDED; --muted:#5C5C5C; --line:#0E0E0E; --control:#0E0E0E;
+  --event:#2F2AE8; --event-ink:#fff; --event-on-bg:#2F2AE8; --radius:0px; --font:Inter; --display:Inter; --dw:800; --dt:-0.065em;
+  --plane-soft: color-mix(in srgb, var(--event-ink) 75%, transparent); --bar-soft: color-mix(in srgb, var(--ink-text) 60%, transparent); }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
-body { font-family: var(--font), system-ui, sans-serif; -webkit-font-smoothing: antialiased; padding: 40px 48px 64px; }
+body { font-family: var(--font), Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 h1, p { margin: 0; }
 a { color: inherit; }
-.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; margin-bottom: 32px; }
-.label { font-size: 15px; font-weight: 600; }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--event-on-bg); outline-offset: 2px; }
+.cap { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
 .caption { font-size: 13px; color: var(--muted); }
-.title { font-family: var(--display), var(--font), sans-serif; font-size: 60px; font-weight: var(--dw); letter-spacing: var(--dt); line-height: 1.05; margin-top: 14px; }
+.mast { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; padding: 32px 48px 36px; background: var(--event); color: var(--event-ink); }
+.mast .cap { color: var(--plane-soft); }
+.event { margin-top: 18px; font-family: var(--display), var(--font), sans-serif; font-size: 88px; font-weight: var(--dw); letter-spacing: var(--dt); line-height: .86; overflow-wrap: anywhere; }
+.count { font-family: var(--display), var(--font), sans-serif; font-size: 64px; font-weight: var(--dw); letter-spacing: -.06em; line-height: .8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.count small { display: block; margin-top: 10px; font: 700 12px var(--font), sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--plane-soft); text-align: right; }
+.bar { display: flex; justify-content: space-between; align-items: stretch; gap: 16px; padding: 0 48px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.pill-paper { background: var(--paper); border-radius: 26px; padding: 6px 14px; font-size: 13px; color: var(--muted); }
-.ghost { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border: 1px solid var(--control); border-radius: 26px; background: var(--bg); color: var(--ink); font: 500 15px var(--font), sans-serif; text-decoration: none; cursor: pointer; }
-.ghost.sel { border: 2px solid var(--ink); font-weight: 600; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
-.tile { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
-.tile .pic { background: var(--paper); border-radius: var(--radius); aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 14px; overflow: hidden; }
-.tile img { max-width: 100%; max-height: 100%; display: block; box-shadow: 0 0 0 1px var(--line); }
-.tile:focus-visible .pic { outline: 2px solid var(--ink); outline-offset: 3px; }
-.tile.new .pic { box-shadow: inset 0 0 0 3px var(--accent); }
-.meta { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
-.meta b { color: var(--ink); font-weight: 600; }
-.empty { padding: 120px 0; text-align: center; color: var(--muted); font-size: 18px; }
-#view { position: fixed; inset: 0; background: var(--bg); display: none; flex-direction: column; padding: 24px 48px 32px; z-index: 5; }
+.tabs { display: flex; align-items: stretch; }
+.tab { height: 56px; padding: 0 18px; border: none; border-right: 1px solid var(--line); background: none; color: var(--muted); font: 600 14px var(--font), sans-serif; cursor: pointer; }
+.tab:first-child { border-left: 1px solid var(--line); }
+.tab.sel { background: var(--ink); color: var(--ink-text); }
+.ghost { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: 600 14px var(--font), sans-serif; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.ghost.dark { background: var(--ink); color: var(--ink-text); border-color: var(--ink); }
+.ghost:disabled { opacity: .35; cursor: default; }
+.kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 5px; border: 1px solid currentColor; font-size: 11px; font-weight: 700; opacity: .7; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.tile { all: unset; cursor: pointer; display: flex; flex-direction: column; background: var(--bg); box-shadow: inset -1px -1px 0 var(--line); }
+.tile .pic { position: relative; background: var(--fog); aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 18px; overflow: hidden; }
+.tile img { max-width: 100%; max-height: 100%; display: block; border-radius: var(--radius); }
+.tile:focus-visible .pic { outline: 3px solid var(--event-on-bg); outline-offset: -3px; }
+.tile.new .pic { box-shadow: inset 0 0 0 6px var(--event); }
+.tile.new .pic::after { content: "New"; position: absolute; right: 6px; bottom: 6px; padding: 6px 10px; background: var(--event); color: var(--event-ink); font: 700 11px var(--font), sans-serif; letter-spacing: .14em; text-transform: uppercase; }
+.meta { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 16px 14px; font-size: 13px; color: var(--muted); }
+.meta b { color: var(--ink); font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
+.empty { padding: 120px 48px; font-size: 20px; color: var(--muted); }
+#view { position: fixed; inset: 0; background: var(--bg); display: none; flex-direction: column; z-index: 5; }
 #view.on { display: flex; }
-#view .img { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px 0; }
-#view img { max-width: 100%; max-height: 100%; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); }
-#show { position: fixed; inset: 0; background: var(--paper); display: none; z-index: 10; cursor: none; }
+#view .vbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 32px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#view .vtitle { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+#view .img { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fog); }
+#view img { max-width: 100%; max-height: 100%; border-radius: var(--radius); }
+#show { position: fixed; inset: 0; background: var(--fog); display: none; z-index: 10; cursor: none; }
 #show.on { display: block; }
-#show img { position: absolute; inset: 40px 48px 96px; width: calc(100% - 96px); height: calc(100% - 136px); object-fit: contain; opacity: 0; transition: opacity .8s ease; }
+#show img { position: absolute; inset: 40px 48px 112px; width: calc(100% - 96px); height: calc(100% - 152px); object-fit: contain; opacity: 0; transition: opacity .8s ease; }
 #show img.on { opacity: 1; }
-#show .foot { position: absolute; left: 48px; right: 48px; bottom: 32px; display: flex; justify-content: space-between; align-items: center; }
-#show .bar { width: 160px; height: 4px; border-radius: 2px; background: var(--control); overflow: hidden; }
-#show .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
-#show.paused .bar i { background: var(--muted); }
-@media (max-width: 600px) { body { padding: 24px 16px 48px; } .title { font-size: 40px; } #view { padding: 16px; } .grid { grid-template-columns: repeat(2, 1fr); gap: 12px; } }
+#show .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; padding: 0 32px; display: flex; justify-content: space-between; align-items: center; gap: 24px; background: var(--ink); color: var(--ink-text); }
+#show .foot .stitle { font-size: 22px; font-weight: 800; letter-spacing: -.03em; }
+#show .foot .caption { color: var(--bar-soft); }
+#show .sbar { position: absolute; left: 0; top: 0; height: 4px; width: 100%; }
+#show .sbar i { display: block; height: 100%; width: 0; background: var(--event); }
+#show.paused .sbar i { background: var(--bar-soft); }
+@media (max-width: 700px) {
+  .mast { padding: 24px 16px 24px; flex-direction: column; align-items: flex-start; } .event { font-size: 52px; } .count small { text-align: left; }
+  .bar { padding: 0 16px; } .tabs { overflow-x: auto; max-width: 100%; } .bar > .row { padding: 10px 0; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile .pic { padding: 10px; } .meta { padding: 10px; flex-direction: column; gap: 2px; }
+  #view .vbar { padding: 10px 16px; } #view .img { padding: 12px; } .empty { padding: 64px 16px; }
+}
 </style>
 </head>
 <body>
-<div class="top">
+<header class="mast">
   <div>
-    <div class="row"><span class="label">Photo booth</span><span class="pill-paper" id="event"></span></div>
-    <h1 class="title">The album</h1>
+    <span class="cap">Photo booth · Album</span>
+    <h1 class="event" id="event"></h1>
   </div>
-  <div class="row">
-    <span class="caption" id="count"></span>
-    <div class="row" id="filters" role="group" aria-label="Format"></div>
-    <button type="button" class="ghost" id="show-btn">Slideshow · S</button>
+  <div class="count"><span id="count">0</span><small id="count-label">photos</small></div>
+</header>
+<div class="bar">
+  <div class="tabs" id="filters" role="group" aria-label="Format"></div>
+  <div class="row" style="padding:6px 0">
+    <button type="button" class="ghost dark" id="show-btn">Slideshow<span class="kbd">S</span></button>
     <a class="ghost" href="/">← Booth</a>
   </div>
 </div>
@@ -63,11 +88,11 @@ a { color: inherit; }
 <p class="empty" id="empty" hidden>No photos yet. Kept photos show up here as soon as they're taken.</p>
 
 <div id="view" role="dialog" aria-modal="true" aria-label="Photo">
-  <div class="row" style="justify-content:space-between">
-    <span class="label" id="v-title"></span>
+  <div class="vbar">
+    <span class="vtitle" id="v-title"></span>
     <div class="row">
       <span class="caption">← → browse · Esc close</span>
-      <a class="ghost" id="v-dl" download>Download</a>
+      <a class="ghost dark" id="v-dl" download>Download</a>
       <button type="button" class="ghost" id="v-close">Close</button>
     </div>
   </div>
@@ -77,8 +102,9 @@ a { color: inherit; }
 <div id="show" aria-label="Slideshow">
   <img alt=""><img alt="">
   <div class="foot">
-    <span class="label" id="s-title"></span>
-    <div class="row"><span class="caption" id="s-hint">SPACE pause · ← → browse · Esc exit</span><span class="bar"><i id="s-bar"></i></span></div>
+    <span class="sbar"><i id="s-bar"></i></span>
+    <span class="stitle" id="s-title"></span>
+    <span class="caption" id="s-hint">SPACE pause · ← → browse · Esc exit</span>
   </div>
 </div>
 
@@ -86,16 +112,7 @@ a { color: inherit; }
 "use strict";
 /* Party album: every kept photo of the event, newest first, refreshed every 5 s, with a fullscreen slideshow (S).
    Served by booth.py at /album. */
-const T = window.THEME || {};
-(function applyTheme() {
-  const r = document.documentElement.style, set = (k, v) => { if (v !== undefined && v !== null) r.setProperty(k, v); };
-  set("--bg", T.bg); set("--ink", T.ink); set("--ink-text", T.inkText); set("--paper", T.paper); set("--muted", T.muted);
-  set("--line", T.line); set("--control", T.control); set("--accent", T.accent); set("--accent-ink", T.accentInk);
-  set("--radius", (T.radius ?? 18) + "px");
-  set("--font", T.font ? '"' + T.font + '"' : null); set("--display", T.displayFont ? '"' + T.displayFont + '"' : null);
-  set("--dw", T.displayWeight); set("--dt", T.displayTracking !== undefined ? T.displayTracking + "em" : null);
-  (T.fontCss || []).forEach((f) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/theme/" + f; document.head.appendChild(l); });
-})();
+const L = window.LOOK || { caps: (t) => String(t).toUpperCase() };
 const $ = (s) => document.querySelector(s);
 const NAMES = { landscape: "The Landscape", cover: "The Cover", coverxl: "The Cover XL", strip: "The Strip", print: "The Print", photo: "Photo" };
 let photos = [], filter = "all", seen = null, open = -1;
@@ -105,14 +122,14 @@ const nameOf = (p) => "No. " + String(p.num).padStart(3, "0") + " · " + (NAMES[
 
 function render() {
   const list = shown(), grid = $("#grid");
-  $("#count").textContent = photos.length + (photos.length === 1 ? " photo" : " photos");
+  $("#count").textContent = photos.length; $("#count-label").textContent = photos.length === 1 ? "photo" : "photos";
   $("#empty").hidden = photos.length > 0;
   $("#show-btn").disabled = !photos.length;
   const formats = ["all", ...new Set(photos.map((p) => p.format))];
   if (!formats.includes(filter)) filter = "all";
   $("#filters").replaceChildren(...(formats.length > 2 ? formats : []).map((f) => {
     const b = document.createElement("button");
-    b.type = "button"; b.className = "ghost" + (f === filter ? " sel" : ""); b.textContent = f === "all" ? "All" : NAMES[f] || f;
+    b.type = "button"; b.className = "tab" + (f === filter ? " sel" : ""); b.textContent = f === "all" ? "All" : NAMES[f] || f;
     b.onclick = () => { filter = f; render(); };
     return b;
   }));
@@ -133,7 +150,7 @@ async function load() {
   try {
     const r = await fetch("/api/photos", { cache: "no-store" });
     const d = await r.json();
-    $("#event").textContent = d.event || "";
+    $("#event").textContent = L.caps(d.event || "Photo booth");
     const changed = d.photos.map((p) => p.file).join() !== photos.map((p) => p.file).join();
     if (seen === null) seen = new Set(d.photos.map((p) => p.file));
     if (changed) {
