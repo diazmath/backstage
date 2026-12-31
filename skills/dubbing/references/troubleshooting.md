@@ -7,7 +7,7 @@
 - **Slow**: Demucs and SpeechBrain use CUDA (Nvidia), MPS (Mac) or else the CPU. On CPU, expect about 1× the video's length for Demucs. On Windows/Linux without a GPU, Whisper runs in int8 on the CPU: `--model turbo` is still the right choice.
 - **Nothing transcribed / "no speech detected"**: check the video really has voices (listen to `media/voix.wav`), then force the language with `--language en` (or `fr`, `es`…).
 - **Wrong text over music**: re-run with `--steps whisper,characters --model large`.
-- **Wrong number of characters**: `--steps characters --characters N`. It is fast because the transcription is cached.
+- **Wrong number of characters**: `--steps characters --characters N`. It is fast because the transcription is cached, but it can merge two people: review the split afterwards (step 3 of `SKILL.md`).
 - **Python**: the scripts need Python 3.10 to 3.12 (`--python 3.11` handles it through uv). Python 3.13 is not yet supported by every audio dependency.
 - **Windows, paths with spaces**: put the path in quotes.
 

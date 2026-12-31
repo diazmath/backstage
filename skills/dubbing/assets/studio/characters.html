@@ -39,7 +39,8 @@ async function charger() {
 }
 
 async function sauver() {
-  await fetch("/api/projet", { method: "PUT", body: JSON.stringify({ personnages: projet.personnages }) });
+  const rep = await fetch("/api/projet", { method: "PUT", body: JSON.stringify({ personnages: projet.personnages, revision: projet.revision }) });
+  if (rep.status === 409) return charger(); // prepare.py re-ran since this page loaded: show its characters
   canal.postMessage({ type: "maj" });
 }
 

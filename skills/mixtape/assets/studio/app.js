@@ -151,10 +151,25 @@ async function vueAccueil(app) {
       h("div", { className: "pilules" },
         m.final ? h("button", { className: "btn", type: "button", onclick: () => nouvelleVersion(m.nom) }, "New version from this one") : lien(`#/deck/${encodeURIComponent(m.nom)}`, "Open the deck", "btn noir"),
         bouton,
-        m.perime ? lien(`#/export/${encodeURIComponent(m.nom)}`, m.changements ? `Render again · ${m.changements} change${m.changements > 1 ? "s" : ""}` : "Render again", "btn a-refaire") : null),
+        m.perime ? lien(`#/export/${encodeURIComponent(m.nom)}`, m.changements ? `Render again · ${m.changements} change${m.changements > 1 ? "s" : ""}` : "Render again", "btn a-refaire") : null,
+        m.final ? null : boutonSupprimer(m)),
       h("span", { className: "doux petit" }, m.final ? "Locked · read-only" : [m.rendu?.date && `Rendered ${new Date(m.rendu.date).toLocaleString()}`, m.editeAMain && "edited by hand"].filter(Boolean).join(" · ") || "Never rendered"),
       sansMain.has(m.nom) ? h("span", { className: "doux petit" }, `Rebuilt by Claude; your hand version is saved as "${m.nom} (hand)".`) : null,
       m.original ? h("span", { className: "doux petit" }, `From the script mix “${m.original}”, which stays as it is.`) : null);
+  };
+  // two clicks: "Delete" then "Delete for good?" (back to "Delete" after 4 s); the files go to the studio's trash folder
+  const boutonSupprimer = m => {
+    let arme = 0;
+    const b = h("button", { className: "btn plat supprimer", type: "button", onclick: async () => {
+      if (!arme) { b.textContent = "Delete for good?"; b.classList.add("arme"); arme = setTimeout(() => { arme = 0; b.textContent = "Delete"; b.classList.remove("arme"); }, 4000); return; }
+      clearTimeout(arme); b.disabled = true;
+      try {
+        const r = await post("/api/supprimer/" + encodeURIComponent(m.nom));
+        if (enCours?.nom === m.nom) { audio?.pause(); audio = null; enCours = null; }
+        await route(); toast(`${m.nom} deleted · kept in ${r.corbeille}`);
+      } catch (e) { b.disabled = false; toast(e.message); }
+    } }, "Delete");
+    return b;
   };
   app.append(h("div", { className: "page" },
     barreNav("#/"),

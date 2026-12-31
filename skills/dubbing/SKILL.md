@@ -13,12 +13,13 @@ metadata:
 
 # Home dubbing studio
 
-Two scripts do all the work, on macOS, Windows and Linux:
+Three scripts do all the work, on macOS, Windows and Linux:
 
 - `scripts/prepare.py`: video → dubbing project. It separates voices and background (Demucs htdemucs_ft), transcribes (Whisper: mlx-whisper on Apple Silicon Macs, faster-whisper elsewhere), snaps every word to the voice by forced alignment (wav2vec2 MMS, ~20 ms accuracy), then groups the lines by voice (SpeechBrain ECAPA voice prints). Everything is local, with no account or API key.
+- `scripts/review.py`: gathers the evidence on who says what (voices, frames, a second listen), then applies the corrected split (step 3).
 - `scripts/studio.py`: starts the dubbing site on `http://localhost:8765` (standard Python server). It receives the microphone takes and does the MP4 export.
 
-Both scripts declare their dependencies in their header (PEP 723), so `uv run` installs what they need by itself. Nothing has to be installed by hand besides `uv` and `ffmpeg`.
+All three declare their dependencies in their header (PEP 723), so `uv run` installs what they need by itself. Nothing has to be installed by hand besides `uv` and `ffmpeg`.
 
 `<skill>` below means this skill's folder.
 
@@ -51,8 +52,8 @@ uv run --python 3.11 <skill>/scripts/prepare.py "<video or link>" --output "<fol
 ```
 
 Useful options:
-- `--start 12:30 --end 15:00`: keep only one scene. **For a full movie, always cut a scene**: the browser loads the audio tracks in memory, and beyond about ten minutes the site gets heavy. A 1 to 5 minute scene is also the right size to dub with friends.
-- `--characters N`: forces the number of voices when you know it. It is the most effective fix when automatic detection gets it wrong.
+- `--start 12:30 --end 15:00`: keep only one scene. **For a full movie, always cut a scene**: the browser loads the audio tracks in memory, and beyond about ten minutes the site gets heavy. A 1 to 5 minute scene is also the right size to dub with friends. Prefer one continuous scene to a trailer: a trailer cuts between many voices, very short lines and songs, which is where detection fails most.
+- `--characters N`: forces the number of voices when you know it. It sometimes helps, but it can also merge two people into one character: compare the result with the evidence of step 3.
 - `--threshold 0.62`: without `--characters`, a lower value separates more voices and a higher one merges more.
 - `--model large`: more accurate but slower transcription (the default is `turbo`).
 - `--separation htdemucs`: 4× faster separation that leaves more residual voice in the background. The default `htdemucs_ft` is the best choice, except for a long video on a machine without a GPU.
@@ -89,23 +90,63 @@ media/original.wav   original sound
 media/vignettes/     character pictures (Characters page)
 prises/*.wav         microphone takes
 exports/*.mp4|wav    dubbed videos
+review/              evidence and plan of step 3 (can be deleted afterwards)
 ```
 
-## 3. Review the detection before opening the studio
+## 3. Review who says what (every video)
 
-Print the lines grouped by character:
+The automatic split is a first draft. Voice prints are unreliable under about 1 second, so a character can hold several people, a song or breaths can become a character, and Whisper can miss a sentence or place it seconds away. Always do this review before opening the studio.
+
+**a. Gather the evidence**
 
 ```bash
-python3 -c "import json,sys;d=json.load(open(sys.argv[1]))
-for r in d['repliques']: print(r['perso'], f\"{r['start']:6.1f}\", r['text'][:90])" "<project>/projet.json"
+uv run --python 3.11 <skill>/scripts/review.py evidence "<project>" [--model large]
 ```
 
-Look at three things:
-- **Is the number of voices plausible?** Too many characters for a two-person scene, or only one for a dialogue: re-run with `--steps characters --characters N`. Ask the person for N if the scene doesn't tell you.
-- **Names.** If the text reveals who speaks (someone introducing themselves, a first name in a line, the film's title), rename the characters in `projet.json` (`personnages[].nom`). Keep the generic name when unsure: a wrong name is more confusing than a generic one.
-- **Gaps.** A trailer with a lot of music may have untranscribed passages. That is not blocking, since the original voice stays audible there.
+It changes nothing in the project's lines and writes `<project>/review/`:
+- `evidence.txt` (also printed): one row per phrase with its time, current character, voice similarity to each character (`*` closest, `~` too short to trust) and text. `<!>` marks suspicious passages: a long sound, a stretched word, text too fast to be spoken there, voice with no line. Those are transcribed again in short windows, shown as "heard" under the current text ("now").
+- `sheet-01.jpg`…: four frames, in time order, during each phrase, with the same `#` numbers. Look at every sheet.
+- `plan-draft.json`: the current split, ready to correct.
 
-Small mistakes (a line given to the wrong character, two voices in one line, a transcription error) are fixed directly in the site. Don't chase a perfect detection with repeated re-runs.
+`--model large` hears more than the default `turbo` (one more download, ~3 GB, the first time).
+
+**b. Decide who speaks**, phrase by phrase, by crossing three clues:
+1. **Picture**: whose mouth moves from one frame to the next. The person on screen may be listening: off-screen lines, voice-over and phone calls are judged on voice and dialogue.
+2. **Dialogue**: who answers whom, who is being addressed.
+3. **Voice**: similarity to phrases whose speaker is certain. The first table compares with the detected characters, which may be mixed up. Once a few phrases of 1 s or more are certain, run it again with them as anchors (any moment inside the phrase): `--anchor "Anna=12.3,45.6" --anchor "Man on the train=20.1"`. Compare the columns of one row; no absolute value proves anything.
+
+Name people from what the dialogue, the credits or the title establish; otherwise use a neutral description ("Man on the train"). Never identify a real person from their face.
+
+**c. Write the plan**: copy `plan-draft.json` to `plan.json` next to it (the draft is overwritten by each evidence run) and correct it.
+
+```json
+{"characters": [{"id": "p1", "name": "Anna"},
+                {"id": "p2", "name": "Man on the train"},
+                {"id": "song", "name": "Song (do not dub)", "dub": false}],
+ "lines": [{"start": 6.53, "end": 9.65, "speaker": "p1", "text": "The corrected sentence."},
+           {"start": 12.0, "end": 14.5, "speaker": "p2", "text": "A sentence that was missed.", "align": true},
+           {"start": 15.1, "end": 15.6, "speaker": "p1", "sounds": "only"}],
+ "drop": [[20.1, 21.0]]}
+```
+
+- A line takes the existing words between `start` and `end`. Join the phrases of one sentence (same speaker, 8 s at most); never put two people in one line.
+- `text` corrects misheard words; unchanged words keep their exact time. Leave it out to keep the text.
+- `"align": true`: for a missed or displaced sentence. The text is timed on the voice inside the window and replaces the words found there. Keep the window tight around the voice, write numbers as words, and `drop` the displaced words left elsewhere.
+- Sounds (breaths, laughs, "(…)") disappear unless a line asks for them: `"sounds": "only"` for a sound line, `true` to keep them inside a sentence. Keep those worth acting, not stray breaths.
+- Song lyrics go to their own character with `"dub": false`.
+- Existing ids keep their colour and dubber. Words left out must be listed in `drop`, otherwise the plan is refused.
+- **Never invent a line.** The second transcription is evidence, not truth: it loops and makes words up. Use a sentence only if two windows agree or the scene confirms it; otherwise keep what is there and note the time.
+
+**d. Apply it**
+
+```bash
+uv run --python 3.11 <skill>/scripts/review.py apply "<project>" "<project>/review/plan.json" --dry-run
+uv run --python 3.11 <skill>/scripts/review.py apply "<project>" "<project>/review/plan.json"
+```
+
+It backs up `projet.json` first and keeps dubbers, settings and recorded takes (each goes to the line that covers its moment; the plan is refused if a take would have no line). Read the "removed" and "check" lines it prints. A studio tab already open reloads the new lines. If `prepare.py --steps characters` is run afterwards, the automatic split comes back: apply the plan again.
+
+**e. Tell the person what is doubtful**: list the passages you could not settle, with their times, so they can check them by ear. They fix them in the site (change a line's character, edit, split, merge). If the evidence shows that the whole split is wrong, `prepare.py … --steps characters --characters N` or another `--threshold` can give a better draft; don't chase a perfect detection with repeated re-runs. "Who plays whom?" deals every character without a dubber, so ask them to set the song's dubber to "Nobody".
 
 ## 4. Start the studio
 
@@ -160,6 +201,7 @@ Read `references/troubleshooting.md`: silent microphone, voice out of sync, slow
 ## Files
 
 - `scripts/prepare.py` — video → project (separation, transcription, alignment, characters).
+- `scripts/review.py` — evidence on who speaks, then applies the reviewed split.
 - `scripts/studio.py` — local server for the dubbing site, takes and export.
 - `assets/studio/` — the site (HTML, CSS, JS, icons, bundled OFL fonts).
 - `references/troubleshooting.md` — common problems and fixes.

@@ -689,18 +689,25 @@ async function openSettings() {
     const cur = stream && stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings().deviceId;
     sel.value = cfg.deviceId || cur || (devs[0] && devs[0].deviceId) || "";
   } catch (e) {}
-  $("#set-mirror").checked = !!cfg.mirror; $("#set-mirror-out").checked = !!cfg.mirrorOut; $("#set-rot").value = String(cfg.rot || 0);
+  $("#set-mirror").checked = !!cfg.mirror; $("#set-mirror-out").checked = !!cfg.mirrorOut; setRot(cfg.rot || 0);
   $("#set-d1").value = cfg.d1; $("#set-d2").value = cfg.d2;
   const box = $("#set-formats"); box.textContent = "";
   FMT_IDS.forEach((k) => {
-    const l = document.createElement("label"), c = document.createElement("input");
+    const l = document.createElement("label"), c = document.createElement("input"), g = document.createElement("span"), t = document.createElement("span");
     c.type = "checkbox"; c.value = k; c.checked = offered().includes(k); c.addEventListener("change", fillStart);
-    l.append(c, document.createTextNode(" " + FMT[k].name)); box.appendChild(l);
+    g.className = "glyph g-" + k; g.style.setProperty("--ar", FMT[k].ar); t.className = "fname"; t.textContent = FMT[k].name.replace(/^The /, "");
+    l.title = FMT[k].name + " · " + FMT[k].meta; l.append(c, g, t); box.appendChild(l);
   });
   fillStart();
   $("#set-info").textContent = "Next photo: no. " + pad3(info.next) + ". Photos are saved in the album folder on this computer.";
   $("#settings").classList.add("on");
 }
+function setRot(r) { $$("#set-rot input").forEach((i) => { i.checked = i.value === String(r); }); }
+// − / + next to the countdown fields, kept between 1 and 15 s
+$$("#set-form [data-step]").forEach((b) => b.addEventListener("click", () => {
+  const [id, d] = b.dataset.step.split(":"), f = $("#" + id);
+  f.value = Math.min(15, Math.max(1, (parseInt(f.value, 10) || 0) + Number(d)));
+}));
 function checkedFormats() { return $$("#set-formats input").filter((c) => c.checked).map((c) => c.value); }
 function fillStart() {
   const sel = $("#set-default"), list = checkedFormats().length ? checkedFormats() : ["cover"], cur = sel.value || cfg.start;
@@ -711,7 +718,7 @@ function fillStart() {
 async function closeSettings() {
   const n = (v, d) => { const x = parseInt(v, 10); return isFinite(x) ? Math.min(15, Math.max(1, x)) : d; };
   const newCam = $("#set-cam").value, camChanged = newCam && newCam !== cfg.deviceId;
-  cfg.mirror = $("#set-mirror").checked; cfg.mirrorOut = $("#set-mirror-out").checked; cfg.rot = parseInt($("#set-rot").value, 10) || 0;
+  cfg.mirror = $("#set-mirror").checked; cfg.mirrorOut = $("#set-mirror-out").checked; cfg.rot = parseInt(($("#set-rot input:checked") || {}).value, 10) || 0;
   cfg.d1 = n($("#set-d1").value, 5); cfg.d2 = n($("#set-d2").value, 3);
   cfg.formats = checkedFormats().length ? checkedFormats() : ["cover"]; cfg.start = $("#set-default").value || cfg.formats[0];
   if (newCam) cfg.deviceId = newCam; saveCfg();

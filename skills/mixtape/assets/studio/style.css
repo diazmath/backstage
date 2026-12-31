@@ -370,6 +370,8 @@ kbd.touche { font: 600 11px Inter, sans-serif; color: var(--texte2); border: 1px
 /* render out of date: the accent dot, never a new colour */
 .point-vif { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--vif); flex: none; }
 .btn.a-refaire { gap: 8px; }
+.btn.supprimer { margin-left: auto; color: var(--texte2); }
+.btn.supprimer.arme { background: var(--encre); border-color: var(--encre); color: var(--blanc); }
 .avis-rendu { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 8px 6px 16px; margin: -4px 0 8px; border: 1px solid var(--filet); border-radius: 22px; font-size: 14px; }
 .avis-rendu a { font-weight: 600; color: var(--encre); }
 .avis-rendu .fermer.petit { width: 32px; height: 32px; margin-left: auto; }

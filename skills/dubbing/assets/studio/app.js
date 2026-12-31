@@ -243,12 +243,12 @@ async function ecrireProjet() {
       prises: p.prises.map((x) => ({ id: x.id, choisie: !!x.choisie })), revision: p.revision,
     }),
   });
-  // 409: prepare.py --sounds-only rewrote the lines since loading; the server kept its own
+  // 409: prepare.py rewrote the characters or lines since loading; the server kept its own
   if (rep.status === 409) {
     const d = await rep.json();
-    Object.assign(p, { repliques: d.repliques, prises: d.prises, revision: d.revision });
-    rendreTout();
-    toast("Lines were updated outside the studio (new sounds): reloaded them", 6000);
+    Object.assign(p, { personnages: d.personnages, repliques: d.repliques, prises: d.prises, revision: d.revision });
+    rendreTout(); rendreNoms(); rendreCasting();
+    toast("Characters and lines were updated outside the studio: reloaded them", 6000);
   }
   canal.postMessage({ type: "maj" });
 }

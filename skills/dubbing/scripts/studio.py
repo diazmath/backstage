@@ -448,14 +448,14 @@ class Projet:
     def sauver(self, recu: dict) -> dict:
         """The site sends characters + lines (+ chosen takes); the files stay on the server side.
 
-        prepare.py --sounds-only rewrites the lines while the site is open and bumps "revision": a tab
-        loaded before (other revision) does not replace the lines, it gets "perime" (stale) and reloads.
-        The rest of its save (names, settings…) goes through."""
+        prepare.py (a re-run, --steps characters, --sounds-only) rewrites the project while the site is open
+        and bumps "revision": a tab loaded before (other revision) does not replace the characters or the
+        lines, it gets "perime" (stale) and reloads them. The rest of its save (title, settings…) goes through."""
         with VERROU:
             data = self.lire()
-            perime = "repliques" in recu and recu.get("revision") != data.get("revision")
+            perime = ("repliques" in recu or "personnages" in recu) and recu.get("revision") != data.get("revision")
             for cle in ("titre", "personnages", "repliques", "reglages"):
-                if cle in recu and not (perime and cle == "repliques"):
+                if cle in recu and not (perime and cle in ("personnages", "repliques")):
                     data[cle] = recu[cle]
             choix = {p["id"]: p.get("choisie", False) for p in recu.get("prises", [])}
             for p in data["prises"]:

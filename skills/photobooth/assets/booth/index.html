@@ -154,20 +154,26 @@
     <form id="set-form" onsubmit="return false">
       <div class="set-head"><h2 id="set-title">Booth settings</h2><span class="cap muted">Host only</span></div>
       <div class="set-body">
-        <label>Camera<select id="set-cam"></select></label>
-        <div class="two">
-          <label class="check"><input type="checkbox" id="set-mirror"> Mirror the preview</label>
-          <label class="check"><input type="checkbox" id="set-mirror-out"> Mirror the saved photo</label>
-        </div>
-        <div class="two">
-          <label>Rotation<select id="set-rot"><option value="0">None</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
-          <label>Start on<select id="set-default"></select></label>
-        </div>
-        <div class="two">
-          <label>First countdown (s)<input type="number" id="set-d1" min="1" max="15"></label>
-          <label>Next shots (s)<input type="number" id="set-d2" min="1" max="15"></label>
-        </div>
-        <div class="field"><span class="flabel">Formats offered</span><div class="checks" id="set-formats"></div></div>
+        <div class="set-row"><span class="set-label">Camera</span>
+          <div class="set-ctl"><div class="sel"><select id="set-cam" aria-label="Camera"></select></div></div></div>
+        <div class="set-row"><span class="set-label" id="rot-label">Rotation</span>
+          <div class="set-ctl"><div class="seg" id="set-rot" role="radiogroup" aria-labelledby="rot-label">
+            <label><input type="radio" name="set-rot" value="0"><span>None</span></label><label><input type="radio" name="set-rot" value="90"><span>90°</span></label><label><input type="radio" name="set-rot" value="180"><span>180°</span></label><label><input type="radio" name="set-rot" value="270"><span>270°</span></label>
+          </div></div></div>
+        <div class="set-row"><span class="set-label">Mirror</span>
+          <div class="set-ctl two">
+            <label class="tog"><input type="checkbox" id="set-mirror"><span class="box"></span>The preview</label>
+            <label class="tog"><input type="checkbox" id="set-mirror-out"><span class="box"></span>The saved photo</label>
+          </div></div>
+        <div class="set-row"><span class="set-label">Countdown</span>
+          <div class="set-ctl two">
+            <div class="step"><span>First shot</span><button type="button" data-step="set-d1:-1" aria-label="Shorter first countdown">−</button><input type="number" id="set-d1" min="1" max="15" aria-label="First countdown in seconds"><i>s</i><button type="button" data-step="set-d1:1" aria-label="Longer first countdown">+</button></div>
+            <div class="step"><span>Next shots</span><button type="button" data-step="set-d2:-1" aria-label="Shorter next countdown">−</button><input type="number" id="set-d2" min="1" max="15" aria-label="Next countdowns in seconds"><i>s</i><button type="button" data-step="set-d2:1" aria-label="Longer next countdown">+</button></div>
+          </div></div>
+        <div class="set-row"><span class="set-label">Formats</span>
+          <div class="set-ctl"><div class="fmts" id="set-formats"></div></div></div>
+        <div class="set-row"><span class="set-label">Start on</span>
+          <div class="set-ctl"><div class="sel"><select id="set-default" aria-label="Start on"></select></div></div></div>
         <p class="caption" id="set-info"></p>
       </div>
       <button type="button" class="actbar" id="set-close"><span class="act-label">Done</span><span class="act-hint"></span><span class="spacekey">ESC</span></button>

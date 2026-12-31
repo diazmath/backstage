@@ -603,6 +603,29 @@ def mixes():
     return res
 
 
+def supprime_mix(nom):
+    """Deletes a draft: its project, render, comments and hand copy move to <cache>/trash/<name> <date>/ (nothing is erased).
+    Finals and final/ are never touched."""
+    if est_final(nom):
+        raise Erreur("This mix is final and locked", 403)
+    projet = PROJETS / f"{nom}.json"
+    if not projet.exists():
+        raise Erreur("This mix does not exist", 404)
+    corbeille = CACHE / "trash" / f"{nom} {datetime.now():%Y-%m-%d %H%M%S}"
+    corbeille.mkdir(parents=True)
+    for f, dest in ((projet, projet.name), (PROJETS / f"{nom} (hand).json", f"{nom} (hand).json"), (RENDUS / f"{nom}.wav", f"{nom}.wav"),
+                    (RENDUS / f"{nom}.m4a", f"{nom}.m4a"), (COMMENTAIRES / f"{nom}.json", f"{nom} comments.json")):
+        if f.exists():
+            shutil.move(f.resolve(), corbeille / dest)
+    for f in (empreinte_rendu(nom), ONDES / f"{nom}.json"):
+        f.unlink(missing_ok=True)
+    with VERROU_COM:
+        m = lit_json(EDITABLES, {})
+        if any(nom in (o, e) for o, e in m.items()):
+            ecrit_json(EDITABLES, {o: e for o, e in m.items() if nom not in (o, e)})
+    return {"ok": True, "corbeille": rel(corbeille)}
+
+
 def met_en_finale(nom):
     if est_final(nom):
         raise Erreur("This mix is already a final version", 403)
@@ -1314,6 +1337,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.envoie(200, {"ok": True})
         if chemin_.startswith("/api/final/"):
             return self.envoie(200, met_en_finale(self.nom_projet(chemin_, "/api/final/")))
+        if chemin_.startswith("/api/supprimer/"):
+            return self.envoie(200, supprime_mix(self.nom_projet(chemin_, "/api/supprimer/")))
         if chemin_ == "/api/upload":
             dest = (q.get("dest") or [""])[0]
             nom = Path((q.get("nom") or ["sound"])[0]).name

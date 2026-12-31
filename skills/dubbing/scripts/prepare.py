@@ -7,7 +7,8 @@
 #   "numpy",
 #   "scikit-learn",
 #   "speechbrain>=1.0",
-#   "torchaudio",
+#   "torch<2.9",  # silero-vad loads its model with torch.jit.load, gone from recent versions
+#   "torchaudio<2.9",
 #   "silero-vad>=5.1",
 #   "transformers>=4.40",
 #   "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
@@ -419,12 +420,12 @@ def filtrer(segments: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 3b. word-level alignment
-def aligner(voix: Path, segments: list[dict]) -> list[dict]:
+def aligner(voix: Path, segments: list[dict], fenetres: list[list[float]] | None = None) -> list[dict]:
     """Snaps every word to the audio by forced alignment (wav2vec2 MMS, multilingual).
 
     Whisper's timestamps can be off by 0.5 to 2 s. So the whole text of a speech region (detected
     on the signal, hence reliable) is aligned on the whole region: every word lands within ~20 ms,
-    and the rhythm band sticks to the voice."""
+    and the rhythm band sticks to the voice. review.py gives its own windows (fenetres) instead."""
     import torch
     import torchaudio
     from torchaudio.pipelines import MMS_FA
@@ -443,8 +444,8 @@ def aligner(voix: Path, segments: list[dict]) -> list[dict]:
     segs = [{**seg, "words": [dict(m) for m in seg["words"]], "score": None} for seg in segments]
     # Close regions are merged: Whisper may date a sentence in the small region next door,
     # and the aligner still finds its real place in the widened region.
-    zones: list[list[float]] = []
-    for z in zones_de_parole(voix):
+    zones: list[list[float]] = [list(f) for f in fenetres or []]
+    for z in [] if fenetres else zones_de_parole(voix):
         if zones and z[0] - zones[-1][1] < 1.5:
             zones[-1][1] = z[1]
         else:
@@ -862,6 +863,8 @@ def main() -> None:
     }
     if ancien:
         conserver(ancien, data)
+    # a studio tab opened before the re-run must not put back its old characters and lines (see studio.py)
+    data["revision"] = int(ancien.get("revision") or 0) + 1
     (projet / "projet.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
     log(f"project ready: {projet}")
     print(json.dumps({"projet": str(projet), "personnages": n, "repliques": len(lignes)}))
