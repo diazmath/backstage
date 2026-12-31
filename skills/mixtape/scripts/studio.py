@@ -1226,8 +1226,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.protege(self.post)
 
+    def local(self):
+        """Only the studio site may talk to the server (blocks other sites and DNS rebinding)."""
+        port = self.server.server_address[1]
+        permis = {f"localhost:{port}", f"127.0.0.1:{port}"}
+        origine = self.headers.get("Origin")
+        return self.headers.get("Host", "").lower() in permis and (
+            self.command != "POST" or origine is None or origine.lower() in {f"http://{h}" for h in permis})
+
     def protege(self, fonction):
         try:
+            if not self.local():
+                self.close_connection = True  # the request body has not been read
+                raise Erreur("Only the studio page can use this server", 403)
             fonction()
         except Erreur as e:
             self.envoie(e.code, {"erreur": str(e)})
