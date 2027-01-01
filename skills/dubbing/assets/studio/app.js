@@ -3,10 +3,53 @@
 "use strict";
 
 const $ = (s) => document.querySelector(s);
+const sessionFlow = new URLSearchParams(location.search).get("flow");
+const express = sessionFlow === "express";
+const combinedRoom = sessionFlow !== "guided";
+/*  */
+document.body.classList.toggle("express", express);
+if (combinedRoom) {
+  $("#ecran-salle").classList.add("combined");
+  $("#t-salle").textContent = "Who’s playing?";
+  $("#camera-aide").textContent = "Include your reactions in the recap. Saved on this computer.";
+  $("#quick-practice").hidden = false;
+  // Compare room layouts without duplicating controls or changing the session flow.
+  const layout = express ? new URLSearchParams(location.search).get("room") : "cards";
+  if (["cards", "columns", "spotlight", "storyboard"].includes(layout)) {
+    const room = $("#ecran-salle"), grid = room.querySelector(".salle-grille");
+    const team = room.querySelector(".salle-equipe"), devices = room.querySelector(".materiel");
+    room.dataset.room = layout;
+    $("#salle-nom").placeholder = "Add names";
+    if (layout === "storyboard") grid.prepend($("#quick-cast"));
+    else team.after($("#quick-cast"));
+    if (layout === "spotlight") grid.prepend(devices);
+    if (layout === "cards") {
+      team.hidden = true;
+      $("#quick-add").before($("#salle-noms"));
+      $("#salle-noms").setAttribute("aria-label","Saved voices");
+      $("#voice-menu").append($("#form-salle"));
+      $("#salle-nom").placeholder = "First name";
+      $("#salle-nom").maxLength = 40;
+      $("#salle-nom").required = true;
+      $("#form-salle label").textContent = "New voice name";
+      $("#form-salle button").textContent = "Add & assign";
+      $("#form-salle button").id = "add-voice";
+      devices.append($("#conseils"));
+      $("#quick-hint").setAttribute("role","status");
+    }
+    if (layout === "columns") {
+      const heading = document.createElement("h2");
+      heading.className = "titre-carte";
+      heading.textContent = "Sound & camera";
+      devices.prepend(heading);
+    }
+  }
+}
 const etat = {
   projet: null,
   persoActif: null,          // id of the dubbed character, "@Name" = all of one dubber's characters, null = all
-  equipe: [],                // dubbers' first names (kept from one video to the next)
+  repertoire: [],            // saved names, managed in Settings
+  equipe: [],                // only the people selected in this tab
   sel: null,                 // id of the selected line
   buffers: {},               // background, voices, + one entry per take
   lecture: null,             // { t0, depuis, jusqua, sources[], mode }
@@ -55,13 +98,13 @@ const priseChoisie = (rid) => {
   return l.find((p) => p.choisie) || l[l.length - 1] || null;
 };
 const estMienne = (r) => {
-  if (etat.passe === 2) return true; // in rehearsal everyone says their text: everything on the big line
+  if (etat.passe === 2 || etat.passe === 3) return true; // in rehearsal everyone says their text: everything on the big line
   const a = etat.persoActif;
   if (!a) return true;
   if (a.startsWith("@")) return persoDe(r.perso)?.doubleur === a.slice(1);
   return r.perso === a;
 };
-const fenetre = (r) => [r.start - 0.35, r.end + 0.6]; // same window as the export
+const fenetre = (r) => [r.start - 0.35, Math.max(r.end, ...r.words.map(m => m.e)) + 1]; // same window as the export
 
 /** Toast with a button ("Deleted · Undo"): the button works while the toast is shown. */
 function toastAction(msg, libelle, action, ms = 8000) {
@@ -101,7 +144,11 @@ async function charger() {
   let locaux = {};
   try { locaux = JSON.parse(memo("reglages-extra") || "{}"); } catch (_) {}
   const globaux = { ...locaux, ...duServeur };
-  etat.equipe = equipe.personnes || [];
+  etat.repertoire = equipe.personnes || [];
+  try {
+    const selection = JSON.parse(sessionStorage.getItem("doublage-presents"));
+    if (Array.isArray(selection)) etat.equipe = etat.repertoire.filter(n => selection.includes(n));
+  } catch { /* An empty selection works without browser storage. */ }
   // screen requested by the URL (#/v/<folder>/method, #/settings…: see allerRoute), else the library
   const adresse = location.hash;
   await majPreparations();
@@ -113,7 +160,7 @@ async function charger() {
     $("#chargement").textContent = "No video yet: prepare one from the library.";
     dessinerExemple();
     // first launch: nobody in the team, no video, and the welcome never completed in this browser
-    const premiere = !etat.equipe.length && !projets.projets.length && !memo("bienvenue-vue");
+    const premiere = !etat.repertoire.length && !projets.projets.length && !memo("bienvenue-vue");
     return allerRoute(adresse || (premiere ? "#/welcome/1" : "#/library"), true);
   }
   etat.projet = projet;
@@ -136,9 +183,26 @@ async function charger() {
   document.title = `${etat.projet.titre} — Home Dubbing Studio`;
   rendreBarres();
   allerRoute(adresse || "#/library", true); // same video: right away; another one: /api/ouvrir then reload
+  const recap = new URLSearchParams(location.search);
+  if (recap.has("film") && recap.has("dossier")) {
+    history.replaceState(null, "", express ? "/?flow=express#/library" : "/#/library");
+    const url = "/album.html?" + new URLSearchParams({ film: recap.get("film"), dossier: recap.get("dossier") });
+    $("#ouvrir-album").href = url + (express ? "&flow=express" : "");
+    $("#recap").src = url + "&preview=1";
+    $("#dlg-recap").showModal();
+  }
 
   [etat.buffers.fond, etat.buffers.voix] = await pistes;
-  await Promise.all(etat.projet.prises.map(chargerPrise));
+  // Albums can accumulate hundreds of old takes. Only preload the current
+  // selection and leave connections free for the movie and thumbnails.
+  const file = projet.repliques.map(r => priseChoisie(r.id)).filter(Boolean);
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    while (file.length) {
+      const p = file.pop();
+      try { await chargerPrise(p); }
+      catch { toast("A saved take could not be loaded. Reload the page to retry."); }
+    }
+  }));
   await chargerPoliceBande(etat.policeBande); // measureText must measure the real font before the first draw
   $("#chargement").hidden = true;
 
@@ -146,11 +210,6 @@ async function charger() {
   basculerVoixOrigine(etat.voixOrigine);
   rendreTout();
   requestAnimationFrame(boucle);
-  if (document.body.dataset.ecran === "studio") distribuerSiLibres();
-  // line clicked on the Lines page: we land here in the same tab and select it
-  let rid = null;
-  try { rid = sessionStorage.getItem("doublage-aller"); sessionStorage.removeItem("doublage-aller"); } catch (_) {}
-  if (rid) allerReplique(rid);
 }
 
 /** Waits for the band font (Inter by default, shipped in fonts/): without it word stretching is wrong. */
@@ -192,6 +251,9 @@ function majSorties() {
   $("#volume-bips-val").textContent = `${$("#volume-bips").value} %`;
   $("#zoom-val").textContent = `${$("#zoom").value} px/s`;
   $("#taille-texte").value = $("#police").value;
+  $("#taille-passe").textContent = Math.round(+$("#police").value * 100) + "%";
+  $("#texte-moins").disabled = +$("#police").value <= +$("#police").min;
+  $("#texte-plus").disabled = +$("#police").value >= +$("#police").max;
   $("#taille-texte-val").textContent = `${Math.round($("#police").value * 100)} %`;
   $("#reglage-volume-bips").hidden = !$("#bips").checked;
   for (const id of ["reg-vol-fond", "reg-vol-prises", "reg-ex-fond", "reg-ex-voix", "reg-taille-video"])
@@ -210,7 +272,9 @@ const memo = (k, v) => { try { return v === undefined ? localStorage.getItem("do
 
 async function chargerPrise(p) {
   if (etat.buffers[p.id]) return;
-  const data = await (await fetch("/" + p.fichier)).arrayBuffer();
+  const res = await fetch("/" + p.fichier);
+  if (!res.ok) throw new Error("Take unavailable");
+  const data = await res.arrayBuffer();
   etat.buffers[p.id] = await ctx.decodeAudioData(data);
 }
 
@@ -225,7 +289,7 @@ function sauver() {
 async function sauverEtExporter() {
   if (!etat.projet) return;
   clearTimeout(minuterieSauvegarde);
-  try { await ecrireProjet(); } catch (err) { return toast("Save failed: " + err.message, 6000); }
+  try { if (await ecrireProjet() === false) return; } catch (err) { return toast("Save failed: " + err.message, 6000); }
   exporter();
 }
 async function ecrireProjet() {
@@ -235,7 +299,7 @@ async function ecrireProjet() {
     const el = document.getElementById(id);
     reglagesUI[id] = el.type === "checkbox" ? el.checked : el.value;
   }
-  const rep = await fetch("/api/projet", {
+  const rep = await fetch("/api/projet?dossier=" + encodeURIComponent(etat.bibliotheque.ouvert), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -243,6 +307,12 @@ async function ecrireProjet() {
       prises: p.prises.map((x) => ({ id: x.id, choisie: !!x.choisie })), revision: p.revision,
     }),
   });
+  if (!rep.ok && (rep.status !== 409 || etat.run)) {
+    const message = rep.status === 412 ? "A different video is open. Reopen this scene." : "Could not save the current script.";
+    if (etat.run) throw new Error(message);
+    toast(message, 6000);
+    return false;
+  }
   // 409: prepare.py rewrote the characters or lines since loading; the server kept its own
   if (rep.status === 409) {
     const d = await rep.json();
@@ -334,13 +404,17 @@ function jouer(depuis, { jusqua = null, mode = "normal", exclure = null } = {}) 
 
   // recorded takes, each limited to its line's window; bus closed in "Original"
   const gPrises = gain(original ? 0 : vol("#vol-prises"));
-  for (const r of avecPrise) {
+  const lu = new Map(); // overlapping slices from one continuous mic play only once
+  for (const r of avecPrise.sort((a, b) => a.start - b.start)) {
     const p = priseChoisie(r.id);
     const buf = etat.buffers[p.id];
     if (!buf) continue;
     const [a, b] = fenetre(r);
     if (b < depuis) continue;
-    const debutJeu = Math.max(a, depuis, p.debut);
+    const debutJeu = Math.max(a, depuis, p.debut, lu.get(p.session) ?? -Infinity);
+    const finJeu = Math.min(b, p.debut + buf.duration);
+    if (finJeu <= debutJeu) continue;
+    if (p.session) lu.set(p.session, finJeu);
     src(buf, gPrises, t0 + (debutJeu - depuis), debutJeu - p.debut, b - debutJeu);
   }
 
@@ -363,7 +437,7 @@ function jouer(depuis, { jusqua = null, mode = "normal", exclure = null } = {}) 
   etat.lecture = { t0, depuis, jusqua, sources, mode, busVoix, busPrises: gPrises, force: voixForcees(mode) || doublageForce(mode) || filmMuet(mode) };
   const v = $("#video");
   v.pause();
-  v.currentTime = depuis; // the display loop starts the video when the sound reaches the headphones
+  v.currentTime = Math.max(0, depuis); // the display loop starts the video when the sound reaches the headphones
   boutonsLecture(true);
 }
 
@@ -407,7 +481,8 @@ class Capture extends AudioWorkletProcessor {
 registerProcessor("capture", Capture);`;
 
 async function ouvrirMicro() {
-  if (etat.micro) return etat.micro;
+  if (microActif()) return etat.micro;
+  fermerMicro();
   const id = $("#micro").value;
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -417,7 +492,9 @@ async function ouvrirMicro() {
   });
   if (!ouvrirMicro.module) {
     const url = URL.createObjectURL(new Blob([CODE_WORKLET], { type: "application/javascript" }));
-    await ctx.audioWorklet.addModule(url);
+    try { await ctx.audioWorklet.addModule(url); }
+    catch (e) { stream.getTracks().forEach(t => t.stop()); throw e; }
+    finally { URL.revokeObjectURL(url); }
     ouvrirMicro.module = true;
   }
   const source = ctx.createMediaStreamSource(stream);
@@ -426,8 +503,8 @@ async function ouvrirMicro() {
   muet.gain.value = 0;
   source.connect(worklet).connect(muet).connect(ctx.destination); // the node must be pulled to run
   worklet.port.onmessage = (e) => {
+    if (etat.micro?.worklet !== worklet) return;
     if (etat.capture) etat.capture.morceaux.push(e.data);
-    if (!etat.micro) return;
     // pass 3 level meter: level of the last block, decaying gently
     const d = e.data.d;
     let s = 0;
@@ -436,7 +513,15 @@ async function ouvrirMicro() {
   };
   etat.micro = { stream, source, worklet, niveau: 0 };
   $("#latence-auto").textContent = `${Math.round(reglages.latenceAuto() * 1000)} ms`;
-  await listerMicros();
+  stream.getAudioTracks()[0].onended = () => {
+    if (etat.micro?.stream !== stream) return;
+    if (etat.capture) arreter();
+    fermerMicro();
+    if (document.body.dataset.ecran === "salle") aideMicro("absent");
+    if (etat.passe === 3 && !etat.run) quitterPasse("salle");
+    if (document.body.dataset.ecran === "casting") rendreCasting();
+  };
+  await listerMicros().catch(() => {});
   return etat.micro;
 }
 
@@ -457,22 +542,25 @@ async function listerMicros() {
   devices.forEach((d, i) => { if (d.deviceId) sel.add(new Option(d.label || `Microphone ${i + 1}`, d.deviceId)); });
   if (courant && ![...sel.options].some((o) => o.value === courant)) sel.add(new Option("Saved microphone (not connected)", courant));
   sel.value = courant;
+  $("#salle-micro").innerHTML = sel.innerHTML;
+  $("#salle-micro").value = courant;
 }
 
 // ------------------------------------------------------------------ recording
 async function enregistrer() {
   if (etat.capture) return arreter();
+  if (!microActif() && enPleinEcran()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
   const r = repliqueDe(etat.sel);
   if (!r) return toast("Pick a line to dub");
   try { await ouvrirMicro(); } catch (e) {
-    return toast("Microphone blocked or missing: allow the microphone in the browser", 5000);
+    return toast(etapesMicro(causeMicro(e, (await permission("microphone"))?.state)).join(" "), 9000);
   }
   if (ctx.state === "suspended") await ctx.resume();
   const depuis = Math.max(0, r.start - reglages.preroll);
-  const jusqua = Math.min(etat.projet.duree, r.end + 1.0);
+  const jusqua = Math.min(etat.projet.duree, fenetre(r)[1]) + Math.max(0, reglages.latenceAuto() + reglages.latenceManuelle) + 0.05;
   jouer(depuis, { jusqua, mode: "enregistrement", exclure: r.id });
   if (!etat.lecture) return; // tracks not loaded yet
-  etat.capture = { morceaux: [], t0: etat.lecture.t0, depuis, replique: r.id };
+  etat.capture = { morceaux: [], t0: etat.lecture.t0, depuis, replique: r.id, par: persoDe(r.perso)?.doubleur || "" };
   $("#rec").hidden = false;
   scene.classList.add("capture");
   $("#btn-enregistrer").classList.add("actif");
@@ -488,9 +576,9 @@ async function finirEnregistrement() {
   $("#btn-enregistrer").textContent = "Record · R";
   scene.classList.remove("capture");
   if (etat.passe === 3) rendrePasseBas();
-  if (cap.abandon) return; // run stopped to change pass: nothing is kept
+  if (cap.camera?.state === "recording") cap.camera.stop();
+  if (cap.abandon) return;
   if (!cap.morceaux.length) return toast("No sound came from the microphone");
-  if (cap.tout) return decouperPrises(cap);
 
   // Rebuilds the signal from the audio clock instant t0 (playback start).
   const sr = ctx.sampleRate;
@@ -504,8 +592,13 @@ async function finirEnregistrement() {
     pcm.set(m.d.subarray(a, Math.min(m.d.length, total - pos)), pos + a);
   }
   // sample 0 matches `depuis`, minus the sound -> ear -> mouth -> mic path
-  const debut = cap.depuis - reglages.latenceAuto() - reglages.latenceManuelle;
-  const res = await fetch(`/api/prise?replique=${encodeURIComponent(cap.replique)}&debut=${debut}`, {
+  const debut = cap.depuis - (cap.latence ?? (reglages.latenceAuto() + reglages.latenceManuelle));
+  if (cap.tout) {
+    if (debut + total / sr <= repliqueDe(cap.replique).start) return toast("Stopped before the first line");
+    return montrerFin(cap, wav(pcm, sr), debut);
+  }
+  const params = new URLSearchParams({ replique: cap.replique, debut, par: cap.par });
+  const res = await fetch("/api/prise?" + params, {
     method: "POST", body: wav(pcm, sr),
   });
   const prise = await res.json();
@@ -520,141 +613,95 @@ async function finirEnregistrement() {
   } else if ($("#enchainer").checked) suivante(1);
 }
 
-/**
- * Pass 3, the only recording in the passes: everyone at once, in turn. The film runs from the first
- * line to the last, the mic records non-stop, the bubble says whose turn it is. Same Web Audio clock as the
- * studio's one-by-one takes; the split into one take per line happens at the end (decouperPrises).
- */
+/** One clock for the movie, microphone and silent webcam. Keep the whole
+ * take until Save so a failed upload can be retried without another performance. */
 async function enregistrerTout() {
-  const file = fileRec();
-  if (!file.length) return toast("No line to record");
-  try { await ouvrirMicro(); } catch (e) {
-    return toast("Microphone blocked or missing: allow the microphone in the browser", 5000);
-  }
+  const premiere = fileRec()[0];
+  if (!premiere) return toast("No line to record");
+  if (!microActif()) return quitterPasse("salle");
   if (ctx.state === "suspended") await ctx.resume();
-  const premiere = file[0], derniere = file[file.length - 1];
-  // always from the start of the scene (the countdown before the first line), wherever the playhead is
-  // (end of rehearsal, reload, Try again): recording always starts from the beginning
-  const depuis = Math.max(0, premiere.start - reglages.preroll);
-  const jusqua = Math.min(etat.projet.duree, derniere.end + 1.0);
-  if (etat.lecture) arreter(false);
-  etat.posPause = depuis;
-  $("#video").currentTime = depuis;
-  selectionner(premiere.id); // countdown and beeps before the first line; "First up" HUD
-  if (etat.passe === 3) rendrePasseBas();
+  if (etat.capture || etat.run || etat.passe !== 3) return;
+  const depuis = express ? -reglages.preroll : Math.min(0, premiere.start - reglages.preroll);
+  const latence = reglages.latenceAuto() + reglages.latenceManuelle;
+  const jusqua = etat.projet.duree + Math.max(0, latence) + 0.05;
+  selectionner(premiere.id);
   jouer(depuis, { jusqua, mode: "tout" });
   if (!etat.lecture) return;
-  etat.capture = { morceaux: [], t0: etat.lecture.t0, depuis, jusqua, replique: premiere.id, tout: true };
+  const cap = etat.capture = { morceaux: [], t0: etat.lecture.t0, depuis, latence, replique: premiere.id, tout: true };
+  if (cameraActive()) {
+    try {
+      const cam = cap.camera = new MediaRecorder(etat.camera, { videoBitsPerSecond: 2500000 });
+      const blocs = [];
+      cap.video = new Promise(resolve => {
+        cam.ondataavailable = e => { if (e.data.size) blocs.push(e.data); };
+        cam.onerror = () => resolve(null);
+        cam.onstop = () => resolve(blocs.length ? new Blob(blocs, { type: cam.mimeType }) : null);
+      });
+      // MediaRecorder starts at the first available camera frame, before film time zero.
+      cam.onstart = () => { cap.debutCamera = cap.depuis + ctx.currentTime - cap.t0 - latSortie(); };
+      cam.start(1000);
+    } catch {
+      cap.video = null;
+      fermerCamera();
+      toast("Camera unavailable. Recording voices only.");
+    }
+  }
+  $("#capture-mode").textContent = cameraActive() ? "Mic + camera · Film muted" : "Mic only · Film muted";
   $("#rec").hidden = false;
   scene.classList.add("capture");
-  $("#pb-rec").innerHTML = ico("stop") + "Stop · Esc";
+  $("#pb-rec").innerHTML = ico("stop") + "Stop";
 }
 
-/** Keeps the spoken part of a chunk (energy per 20 ms frame); null if nothing is heard. */
-function partieParlee(pcm, sr) {
-  const n = Math.round(sr * 0.02), rms = [];
-  for (let i = 0; i + n <= pcm.length; i += n) {
-    let s = 0;
-    for (let j = i; j < i + n; j++) s += pcm[j] * pcm[j];
-    rms.push(Math.sqrt(s / n));
+async function montrerFin(cap, audio, debut) {
+  const btn = $("#revue-garder"), dlg = $("#dlg-revue");
+  etat.run = { audio, debut };
+  fermerCamera();
+  fermerMicro();
+  if ($("#dlg-changer").open) $("#dlg-changer").close();
+  scene.append(dlg);
+  btn.hidden = true;
+  $("#t-revue").textContent = "Saving to album…";
+  $("#revue-resume").textContent = "Finishing the recording…";
+  dlg.showModal();
+  const video = await cap.video;
+  etat.run.video = video;
+  etat.run.camera = cap.debutCamera ?? cap.depuis;
+  await sauverSession();
+}
+$("#dlg-revue").oncancel = e => e.preventDefault();
+$("#revue-garder").onclick = sauverSession;
+async function sauverSession() {
+  const btn = $("#revue-garder"), run = etat.run;
+  if (!run || run.enCours) return;
+  run.enCours = true;
+  btn.hidden = true;
+  $("#t-revue").textContent = "Saving to album…";
+  $("#revue-resume").textContent = run.video ? "Preparing the film, group video and recap on this computer…" : "Preparing your dubbed film on this computer…";
+  try {
+    clearTimeout(minuterieSauvegarde);
+    await ecrireProjet();
+    const options = { ...OPTIONS_EXPORT_DEFAUT(), debut: run.debut, camera: run.camera, revision: etat.projet.revision };
+    const q = new URLSearchParams({ dossier: etat.bibliotheque.ouvert, options: JSON.stringify(options) });
+    const res = await fetch("/api/session?" + q, { method: "POST",
+      headers: { "X-Audio-Bytes": String(run.audio.size) },
+      body: run.video ? new Blob([run.audio, run.video]) : run.audio });
+    const data = await res.json();
+    if (!res.ok && data.camera === false) run.video = null;
+    if (!res.ok) throw new Error(data.erreur || "Could not save your recording");
+    etat.run = null;
+    $("#dlg-revue").close();
+    quitterPasse("accueil");
+    const recap = new URLSearchParams({ dossier: etat.bibliotheque.ouvert, film: data.video.split("/").pop() });
+    if (express) recap.set("flow", "express");
+    location.replace("/?" + recap + "#/library");
+  } catch (e) {
+    run.enCours = false;
+    $("#t-revue").textContent = "Could not save";
+    $("#revue-resume").textContent = e.message;
+    btn.textContent = "Try again";
+    btn.hidden = false;
+    btn.focus();
   }
-  if (!rms.length) return null;
-  const fond = [...rms].sort((a, b) => a - b)[Math.floor(rms.length * 0.2)];
-  const seuil = Math.max(0.012, fond * 4);
-  const a = rms.findIndex((v) => v > seuil), b = rms.length - 1 - [...rms].reverse().findIndex((v) => v > seuil);
-  if (a < 0) return null;
-  const marge = Math.round(0.15 / 0.02); // 150 ms around the voice, never outside the window
-  return [Math.max(0, (a - marge) * n), Math.min(pcm.length, (b + 1 + marge) * n)];
-}
-
-/**
- * Splits the continuous take into one take per line: export window (fenetre), same latency
- * compensation as one-by-one takes, then the spoken part. Each chunk goes to /api/prise like a normal take.
- */
-async function decouperPrises(cap) {
-  const sr = ctx.sampleRate;
-  const fin = cap.morceaux[cap.morceaux.length - 1];
-  const total = Math.max(0, Math.round((fin.t - cap.t0) * sr) + fin.d.length);
-  const pcm = new Float32Array(total);
-  for (const m of cap.morceaux) {
-    const pos = Math.round((m.t - cap.t0) * sr);
-    if (pos + m.d.length <= 0 || pos >= total) continue;
-    const a = Math.max(0, -pos);
-    pcm.set(m.d.subarray(a, Math.min(m.d.length, total - pos)), pos + a);
-  }
-  const debut = cap.depuis - reglages.latenceAuto() - reglages.latenceManuelle; // film time of sample 0
-  const finEnregistree = debut + total / sr;
-  const resultats = [];
-  // for "Try again": this run's takes, and the take kept before it on each line
-  const run = { depuis: cap.depuis, jusqua: Math.min(cap.jusqua, finEnregistree), prises: [],
-    avant: new Map(fileRec().map((r) => [r.id, priseChoisie(r.id)?.id || null])) };
-  toast("Cutting the recording into one take per line…", 60000);
-  for (const r of fileRec()) {
-    const [a, b] = fenetre(r);
-    if (r.start < cap.depuis || r.end > finEnregistree) continue; // line not played (stopped earlier)
-    const i0 = Math.max(0, Math.round((a - debut) * sr)), i1 = Math.min(total, Math.round((b - debut) * sr));
-    const voix = i1 > i0 ? partieParlee(pcm.subarray(i0, i1), sr) : null;
-    if (!voix) { resultats.push({ r, prise: null }); continue; }
-    const morceau = pcm.slice(i0 + voix[0], i0 + voix[1]);
-    const qui = persoDe(r.perso)?.doubleur || "";
-    try {
-      const res = await fetch(`/api/prise?replique=${encodeURIComponent(r.id)}&debut=${debut + (i0 + voix[0]) / sr}&par=${encodeURIComponent(qui)}`,
-        { method: "POST", body: wav(morceau, sr) });
-      const prise = await res.json();
-      if (prise.erreur) throw new Error(prise.erreur);
-      for (const p of etat.projet.prises) if (p.replique === prise.replique) p.choisie = false;
-      etat.projet.prises.push(prise);
-      run.prises.push(prise.id);
-      await chargerPrise(prise);
-      resultats.push({ r, prise });
-    } catch (e) { resultats.push({ r, prise: null, erreur: e.message }); }
-  }
-  $("#toast").hidden = true;
-  rendreTout();
-  if (etat.passe === 3) rendrePasseBas();
-  montrerFin(resultats, run);
-}
-
-/** End of the run: "Done!" with Listen back, Try again (erase this run and start over) and Keep it. */
-function montrerFin(resultats, run) {
-  etat.run = run;
-  const ok = resultats.filter((x) => x.prise).length, vides = resultats.length - ok;
-  $("#revue-resume").textContent = `${ok} of ${resultats.length} line${resultats.length > 1 ? "s" : ""} recorded`
-    + (vides ? ` · nothing heard on ${vides}` : "");
-  majEcouterRun(false);
-  $("#dlg-revue").showModal();
-}
-function majEcouterRun(on) {
-  $("#revue-ecouter use").setAttribute("href", `/icones.svg#${on ? "pause" : "lecture"}`);
-  $("#revue-ecouter span").textContent = on ? "Stop" : "Listen back";
-}
-$("#revue-ecouter").onclick = () => {
-  if (etat.lecture) { arreter(false); return majEcouterRun(false); }
-  if (!etat.run) return;
-  jouer(etat.run.depuis, { jusqua: etat.run.jusqua }); // background + the run's takes (+ original voices if enabled)
-  if (etat.lecture) { etat.lecture.ensuite = () => majEcouterRun(false); majEcouterRun(true); }
-};
-$("#dlg-revue").addEventListener("close", () => { if (etat.lecture && !etat.capture) arreter(false); });
-$("#revue-garder").onclick = () => {
-  $("#dlg-revue").close();
-  etat.run = null;
-  toast("Scene kept");
-  quitterPasse("studio");
-  exporter();
-};
-$("#revue-refaire").onclick = async () => {
-  $("#dlg-revue").close();
-  const run = etat.run;
-  etat.run = null;
-  if (run) await annulerRun(run);
-  enregistrerTout();
-};
-/** Erases a run's takes and restores, on each line, the take kept before it. */
-async function annulerRun(run) {
-  for (const id of run.prises) await fetch(`/api/prise/${id}`, { method: "DELETE" }).catch(() => {});
-  etat.projet.prises = etat.projet.prises.filter((p) => !run.prises.includes(p.id));
-  for (const p of etat.projet.prises) if (run.avant.has(p.replique)) p.choisie = p.id === run.avant.get(p.replique);
-  rendreTout(); sauver();
 }
 
 function wav(pcm, sr) {
@@ -724,7 +771,8 @@ etat.dernierSaut = 0;
  */
 function synchroVideo(t, l) {
   const v = $("#video");
-  if (t < l.depuis - 0.15) { if (!v.paused) v.pause(); return; }
+  if (t < 0 || t < l.depuis - 0.15) { if (!v.paused) v.pause(); return; }
+  if (v.ended && t >= etat.projet.duree - 0.1) return;
   if (v.paused) { v.play().catch(() => {}); return; } // play() starts slightly before the sound
   if (v.seeking) return;
   const frais = performance.now() - etat.imageVue.quand < 300;
@@ -751,7 +799,11 @@ function boucle() {
       arreter();
       if (l.mode === "ecoute") etat.posPause = l.depuis;
       if (ensuite) ensuite();
-    } else if (t >= etat.projet.duree) arreter();
+    } else if (t >= etat.projet.duree && !etat.capture) {
+      arreter();
+      if (etat.passe === 1) entrerPasse(2);
+      else if (etat.passe === 2 && microActif()) entrerPasse(3);
+    }
   }
   if (etat.capture) {
     const r = repliqueDe(etat.capture.replique);
@@ -778,6 +830,8 @@ const g2d = canvas.getContext("2d");
 // band colours read once from style.css (:root), to keep a single source
 const T = (n) => (T[n] ??= getComputedStyle(document.documentElement).getPropertyValue(n).trim());
 
+const vitesseBande = () => etat.zoom * (etat.passe ? Math.max(1, Math.sqrt(+$("#police").value)) : 1);
+
 function dessinerBande(t) {
   const dpr = window.devicePixelRatio || 1;
   const W = canvas.clientWidth, H = canvas.clientHeight;
@@ -789,7 +843,7 @@ function dessinerBande(t) {
   g2d.setTransform(dpr, 0, 0, dpr, 0, 0);
   const echelle = +$("#police").value || 1;
   const hVoulue = tracerBande(g2d, W, H, t, {
-    pps: etat.zoom, echelle, repliques: etat.projet.repliques, capture: !!etat.capture,
+    pps: vitesseBande(), echelle, repliques: etat.projet.repliques, capture: !!etat.capture,
   });
   // the band grows with the text: its frame never shrinks below its lanes (the canvas fills the frame)
   const cadre = canvas.parentElement;
@@ -805,21 +859,24 @@ function dessinerBande(t) {
  * Puts each line on a lane so two overlapping lines are never written
  * on top of each other: greedy allocation by start time, on the width actually drawn (dubber
  * label + words stretched or squeezed per ecrireEtire's rule, never under 55 %). My lines and the
- * others' each have their own lanes (3 max, the next goes in the lane that frees up first).
+ * others use separate lanes. Group sessions reserve a lane per speaker when possible.
  * Computed for the whole project and cached: the band height does not jump during playback.
  */
+const etiquetteRole = p => p?.doubleur && p.nom ? p.doubleur + " · " + nomAffiche(p) : p?.doubleur || nomAffiche(p);
+const tailleEtiquette = (moi, t) => moi ? Math.max(14, Math.min(22, Math.round(t * .45))) : 13;
 const MAX_RANGEES = 3;
 function disposerRangees(g, repliques, mienne, pps, tMoi, tAutre, police, nomDe) {
   // font in the key, loaded or not: widths measured on the fallback font must not stay cached
-  const cle = [pps, tMoi, tAutre, police, document.fonts.check(`400 ${tMoi}px ${police}`), etat.persoActif, etat.passe,
+  const cle = [etat.passe ? innerHeight : 0, pps, tMoi, tAutre, police, document.fonts.check(`400 ${tMoi}px ${police}`), etat.persoActif, etat.passe,
     repliques.map((r) => `${r.id}${r.perso}${r.start}${r.end}${r.words.length}${r.words.at(-1)?.e}${r.text}`).join("|"),
     etat.projet?.personnages.map((p) => p.nom + p.doubleur).join("|")].join("§");
   disposerRangees.cache ??= new Map();
-  if (disposerRangees.cache.has(cle)) return disposerRangees.cache.get(cle);
+  if (disposerRangees.cache.get(cle)?.rangees.has(repliques[0])) return disposerRangees.cache.get(cle);
   const etendue = (r, moi) => {
     const taille = moi ? tMoi : tAutre;
-    g.font = `600 ${moi ? 12 : 13}px Inter, system-ui, sans-serif`;
-    const debut = r.start * pps - 24 - g.measureText(nomDe(r)).width; // label before the lead-in
+    g.font = `600 ${tailleEtiquette(moi, tMoi)}px Inter, system-ui, sans-serif`;
+    const largeur = 24 + g.measureText(nomDe(r)).width;
+    const debut = r.start * pps - (etat.passe ? 0 : largeur);
     g.font = `400 ${taille}px ${police}`;
     let fin = -Infinity;
     const mots = r.words.filter((m) => m.w.trim());
@@ -827,16 +884,33 @@ function disposerRangees(g, repliques, mienne, pps, tMoi, tAutre, police, nomDe)
       const xm = m.s * pps; // each word starts at its time, never pushed by the previous one
       fin = Math.max(fin, xm + formeMot(g, m.w.trim(), m.e * pps - xm, placeMot(mots, i, (s) => s * pps, taille), taille).w);
     });
-    return [debut, Math.max(fin, r.end * pps)];
+    return [debut, Math.max(fin, r.end * pps, debut + largeur)];
   };
   const rangees = new Map();
   const compte = {};
   for (const moi of [true, false]) {
-    const fins = [];
+    const fins = [], preferees = new Map();
     const liste = repliques.filter((r) => mienne(r) === moi).map((r) => [r, etendue(r, moi)]).sort((a, b) => a[1][0] - b[1][0]);
+    // Reserve a stable lane per speaker when they fit. In a larger cast reuse a
+    // free lane only between turns. Never move a word away from its timestamp.
+    const personne = r => persoDe(r.perso)?.doubleur || r.perso;
+    const groupe = etat.passe && moi;
+    const noms = groupe ? [...new Set(liste.map(([r]) => personne(r)))] : [];
+    const limite = groupe ? Math.max(2, Math.min(6, Math.floor((innerHeight * 0.58 - 18) / (30 + tailleEtiquette(true, tMoi) + tMoi * 1.35)))) : MAX_RANGEES;
+    if (noms.length <= limite) {
+      noms.forEach((nom, i) => preferees.set(nom, i));
+      fins.push(...noms.map(() => -Infinity));
+    }
     for (const [r, [a, b]] of liste) {
-      let k = fins.findIndex((f) => f + 12 <= a);
-      if (k < 0) k = fins.length < MAX_RANGEES ? fins.length : fins.indexOf(Math.min(...fins));
+      const nom = groupe && personne(r);
+      let k = groupe ? preferees.get(nom) : undefined;
+      if (k == null || fins[k] + 12 > a) {
+        k = fins.findIndex((f, i) => f + 12 <= a && (noms.length > limite || i >= noms.length));
+        if (k < 0 && fins.length < limite) k = fins.length;
+        if (k < 0) k = fins.findIndex(f => f + 12 <= a);
+        if (k < 0) k = fins.length;
+      }
+      if (groupe && !preferees.has(nom)) preferees.set(nom, k);
       fins[k] = Math.max(fins[k] ?? -Infinity, b);
       rangees.set(r, k);
     }
@@ -856,19 +930,26 @@ function tracerBande(g, W, H, t, { pps, echelle, repliques, capture = false, exe
   const tMoi = Math.round(33 * echelle);               // my line (single weight: slightly bigger)
   const tAutre = Math.round(16 * Math.min(echelle, 1.6));
   const hA = Math.round(20 + 24 * Math.min(echelle, 1.6)); // one lane of the others' small line
-  const hM = Math.round(22 + tMoi * 1.35 + 4);             // one lane of my line
+  const etiquette = etat.passe ? tailleEtiquette(true, tMoi) + 4 : 0;
+  const hM = Math.round(26 + tMoi * 1.35) + etiquette;             // one lane of my line
   const mienne = (r) => (exemple ? r.moi : estMienne(r));
   const persoR = (r) => (!exemple && persoDe(r.perso)) || r.p || { couleur: "#888", nom: "?" };
-  const nomDe = (r) => { const p = persoR(r); return p.doubleur || nomAffiche(p); };
+  const nomDe = (r) => etiquetteRole(persoR(r));
   const { rangees, nA, nM } = disposerRangees(g, repliques, mienne, pps, tMoi, tAutre, police, nomDe);
   const hautA = nA * hA;
   const hVoulue = hautA + nM * hM + 18;
+  // Large text and crowded scenes can fill the screen. Keep the active lane
+  // visible without covering the video controls or changing any word's x position.
+  const hMax = etat.passe ? Math.floor(innerHeight * 0.58) : hVoulue;
+  const cible = etat.passe && repliques.find(r => r.end >= t);
+  const ligne = rangees.get(cible) ?? nM - 1;
+  const decalage = Math.max(0, Math.min(hVoulue - H, (ligne + 0.5) * hM - H / 2));
 
   g.clearRect(0, 0, W, H);
   g.fillStyle = T("--bande");
   g.fillRect(0, 0, W, H);
   // band taller than its lanes (small video): lanes centred, whole-pixel offset (crisp); X does not change
-  const oy = Math.max(0, Math.round((H - hVoulue) / 2));
+  const oy = Math.max(0, Math.round((H - hVoulue) / 2)) - Math.round(decalage);
   g.save();
   g.translate(0, oy);
   g.fillStyle = T("--bande-filet");
@@ -883,28 +964,29 @@ function tracerBande(g, W, H, t, { pps, echelle, repliques, capture = false, exe
   }
 
   // "current" line: the selected one, or in rehearsal / playback the one reaching the bar
-  const suivante = (etat.passe === 2 || etat.capture?.tout || exemple) ? repliques.find((r) => mienne(r) && r.end >= t - 0.1) : null;
+  const suivante = (etat.passe === 2 || etat.passe === 3 || exemple) ? repliques.find((r) => mienne(r) && r.end >= t - 0.1) : null;
   for (const r of repliques) {
     if (r.end < t0 - 2 || r.start > t1) continue;
     const p = persoR(r);
     const moi = mienne(r);
-    const courante = exemple ? r === suivante : (r.id === etat.sel || r === suivante);
+    const courante = exemple || etat.passe ? r === suivante || (r.start <= t && r.end >= t) : r.id === etat.sel;
     const k = rangees.get(r) ?? 0;
     const xa = X(r.start);
     const taille = moi ? tMoi : tAutre;
     const base = moi ? hautA + k * hM : k * hA;
-    const yBarre = moi ? base + 12 : base + 7;
-    const y = moi ? base + 22 + Math.round(tMoi * 0.95) : base + hA - 11;
+    const yBarre = moi ? base + 12 + etiquette : base + 7;
+    const y = moi ? base + 22 + etiquette + Math.round(tMoi * 0.95) : base + hA - 11;
 
-    // who speaks: character colour dot + dubber's first name, just before the lead-in
+    // Speaker and role share the colour of the casting card.
     const nom = nomDe(r);
-    g.font = `600 ${moi ? 12 : 13}px Inter, system-ui, sans-serif`;
+    g.font = `600 ${tailleEtiquette(moi, tMoi)}px Inter, system-ui, sans-serif`;
     const ln = g.measureText(nom).width;
-    const yNom = moi ? yBarre + 14 : y;
+    const yNom = etat.passe ? yBarre - 8 : moi ? yBarre + 14 : y;
+    const xNom = etat.passe ? xa + 12 : xa - 8 - ln;
     g.fillStyle = T(moi ? "--encre-douce" : "--encre");
-    g.fillText(nom, xa - 8 - ln, yNom);
+    g.fillText(nom, xNom, yNom);
     g.fillStyle = p.couleur;
-    g.beginPath(); g.arc(xa - 16 - ln, yNom - 4, 4, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(xNom - 8, yNom - 4, 4, 0, Math.PI * 2); g.fill();
 
     // text fitted to each word's timing: stretched if slow, squeezed if fast
     g.font = `400 ${taille}px ${police}`;
@@ -923,7 +1005,7 @@ function tracerBande(g, W, H, t, { pps, echelle, repliques, capture = false, exe
       g.fillRect(xm, yBarre, Math.max(2, X(m.e) - xm), moi ? 4 : 2.5);
       g.fillStyle = f;
     }
-    if (moi && !exemple && priseChoisie(r.id)) { // dubbed line: a discreet rule below
+    if (moi && !exemple && !etat.passe && priseChoisie(r.id)) { // dubbed line: a discreet rule below
       g.fillStyle = T("--encre");
       g.globalAlpha = 0.22;
       g.fillRect(xa, y + Math.round(tMoi * 0.3), Math.max(2, fin - xa), 2);
@@ -937,7 +1019,7 @@ function tracerBande(g, W, H, t, { pps, echelle, repliques, capture = false, exe
   g.fillRect(barre - 1, 0, 3, H);
   g.beginPath();
   g.moveTo(barre - 7, 0); g.lineTo(barre + 8, 0); g.lineTo(barre + 0.5, 9); g.fill();
-  return hVoulue;
+  return Math.min(hMax, hVoulue);
 }
 
 /** Free space for word i: up to the next word's start (small gap before), unlimited for the last one. */
@@ -1038,24 +1120,24 @@ function dessinerExemple() {
     if (!glisse) return;
     const dx = e.clientX - glisse.x;
     if (Math.abs(dx) > 3) glisse.bouge = true;
-    allerA(glisse.t - dx / etat.zoom);
+    allerA(glisse.t - dx / vitesseBande());
   });
   canvas.addEventListener("pointerup", (e) => {
     if (!glisse) return;
     if (!glisse.bouge) {
       // single click: selects the line under the pointer
       const rect = canvas.getBoundingClientRect();
-      const t = maintenant() + (e.clientX - rect.left - rect.width * 0.28) / etat.zoom;
+      const t = maintenant() + (e.clientX - rect.left - rect.width * 0.28) / vitesseBande();
       const r = etat.projet.repliques.find((r) => t >= r.start - 0.1 && t <= r.end + 0.1);
       if (r) selectionner(r.id);
     }
-    if (glisse.joue) jouer(maintenant());
+    if (glisse.joue) jouer(maintenant(), { mode: etat.passe === 2 ? "repetition" : "normal" });
     glisse = null;
   });
   canvas.addEventListener("wheel", (e) => {
     if (etat.capture) return;
     e.preventDefault();
-    allerA(maintenant() + (e.deltaX || e.deltaY) / etat.zoom);
+    allerA(maintenant() + (e.deltaX || e.deltaY) / vitesseBande());
   }, { passive: false });
 })();
 
@@ -1109,7 +1191,7 @@ function rendrePersos() {
     const [couleur, nom, quiDouble, compte, btn] = li.children;
     quiDouble.textContent = p.doubleur || "+ dubber";
     quiDouble.classList.toggle("vide", !p.doubleur);
-    quiDouble.onclick = () => afficher("casting");
+    quiDouble.onclick = () => afficher("salle");
     couleur.value = p.couleur;
     nom.value = nomAffiche(p);
     couleur.setAttribute("aria-label", `Colour of ${nomAffiche(p)}`);
@@ -1198,14 +1280,25 @@ function rendreRepliques() {
       s.className = "prise" + (x === priseChoisie(r.id) ? " choisie" : "");
       s.innerHTML = `<button class="num" title="Keep this take">P${i + 1}${x === priseChoisie(r.id) ? " kept" : ""}</button><button title="Play" aria-label="Play take ${i + 1}">${ico("lecture")}</button><button title="Delete" aria-label="Delete take ${i + 1}">${ico("fermer")}</button>`;
       const [garder, jouerP, sup] = s.children;
-      garder.onclick = (e) => { e.stopPropagation(); prises.forEach((y) => (y.choisie = y === x)); rendreTout(); sauver(); };
-      jouerP.onclick = (e) => { e.stopPropagation(); prises.forEach((y) => (y.choisie = y === x)); rendreTout(); sauver(); ecouter(r.id); };
+      garder.onclick = jouerP.onclick = async (e) => {
+        e.stopPropagation();
+        const lire = e.currentTarget === jouerP;
+        try { await chargerPrise(x); }
+        catch { return toast("Could not load this take."); }
+        prises.forEach(y => (y.choisie = y === x));
+        rendreTout(); sauver();
+        if (lire) ecouter(r.id);
+      };
       sup.onclick = async (e) => {
         e.stopPropagation();
         await fetch(`/api/prise/${x.id}`, { method: "DELETE" });
         etat.projet.prises = etat.projet.prises.filter((y) => y !== x);
         const reste = prisesDe(r.id);
-        if (x.choisie && reste.length) reste[reste.length - 1].choisie = true;
+        delete etat.buffers[x.id];
+        if (x.choisie && reste.length) {
+          reste.at(-1).choisie = true;
+          await chargerPrise(reste.at(-1)).catch(() => toast("Could not load the previous take."));
+        }
         rendreTout();
       };
       zp.append(s);
@@ -1470,6 +1563,19 @@ $("#ex-vue-options").onsubmit = (e) => {
 $("#ex-biblio").onclick = () => { $("#dlg-export").close(); afficher("accueil"); };
 $("#ex-nouvelle-seance").onclick = () => { $("#dlg-export").close(); afficher("salle"); };
 $("#dlg-export").addEventListener("close", () => $("#ex-video").pause());
+$("#dlg-recap").addEventListener("close", () => {
+  $("#recap").removeAttribute("src");
+  majBibliotheque();
+});
+$("#autre-scene").onclick = () => {
+  $("#dlg-recap").close();
+  $("#ecran-accueil .logo-air").click();
+  requestAnimationFrame(() => {
+    const gallery = $("#cartes-videos .ouvrir-air") || $("#jouer-vedette");
+    gallery.focus({ preventScroll: true });
+    gallery.scrollIntoView({ block: "center" });
+  });
+};
 // during export, Esc does not close the dialog (the result would land nowhere)
 $("#dlg-export").addEventListener("cancel", (e) => { if (!$("#ex-vue-attente").hidden) e.preventDefault(); });
 for (const dlg of document.querySelectorAll("dialog"))
@@ -1495,6 +1601,8 @@ const changerTaille = (v) => {
 $("#police").oninput = (e) => changerTaille(+e.target.value);
 $("#taille-texte").oninput = (e) => changerTaille(+e.target.value);
 const changerPolice = (d) => changerTaille(+$("#police").value + d);
+$("#texte-moins").onclick = () => changerPolice(-0.2);
+$("#texte-plus").onclick = () => changerPolice(0.2);
 $("#latence").oninput = () => { majSorties(); dessinerExemple(); sauverReglages(); };
 $("#preroll").oninput = () => { majSorties(); dessinerExemple(); sauverReglages(); };
 $("#volume-bips").oninput = () => { majSorties(); dessinerExemple(); sauverReglages(); };
@@ -1575,52 +1683,50 @@ $("#apercu").onclick = (e) => {
 };
 
 // ------------------------------------------------------------------ flow screens
-// library (home + settings) → who is here → who plays whom → method → 3 passes; the studio stays the editor.
-// First launch: 5 welcome screens (mic, team, first video, preparation) ending on "who plays whom".
+// Library → team, roles and devices → scene. The original guided preview keeps a separate casting step.
 const scene = document.querySelector(".scene");
-const ETAPES_SEANCE = [["salle", "Who is here"], ["casting", "Who plays whom"], ["methode", "How it works"], ["passe", "The 3 passes"]];
+const ETAPES_SEANCE = [["salle", "Room"], ["casting", "Roles"], ["passe", "Scene"]];
 
-// shared navigation bar (commun.js → barreVideo) at the top of the studio and the video screens; the studio's
-// title field takes the title's place
-const champTitre = $("#titre");
+// Titles in the session header.
 function rendreBarres() {
-  for (const el of document.querySelectorAll("[data-barre-video]")) {
-    const actif = el.dataset.barreVideo;
-    barreVideo(el, { dossier: etat.bibliotheque?.ouvert, titre: etat.projet?.titre, actif,
-      champTitre: actif === "studio" ? champTitre : null });
-    el.querySelector(".bv-reglages")?.setAttribute("aria-expanded", actif === "studio" && reglagesOuverts());
-  }
+  for (const el of document.querySelectorAll(".scene-name")) el.textContent = etat.projet?.titre || "";
 }
 
 function afficher(ecran) {
+  if (combinedRoom && ecran === "casting") ecran = "salle";
   if (!etat.projet && !["accueil", "bienvenue"].includes(ecran)) ecran = "accueil";
   if (ecran !== "studio" && ecran !== "passe" && etat.lecture && !etat.capture) arreter();
-  const avant = document.body.dataset.ecran;
-  // the Settings panel does not follow between screens: it closes if it is not in the shown screen
-  const hoteReglages = { studio: "main.studio", accueil: ".accueil" }[ecran];
-  if (reglagesOuverts() && !(hoteReglages && $(hoteReglages).contains($("#pousse-reglages")))) basculerReglages(false, false);
+  if (reglagesOuverts() && ecran !== "accueil") basculerReglages(false, false);
+  if (ecran !== "salle" && voiceMenu.open) voiceMenu.close();
   document.body.dataset.ecran = ecran;
-  // "Back to the studio" only when coming from the studio (or a pass) with a video loaded
-  if (ecran === "accueil") $("#btn-reprendre").hidden = !(etat.projet && ["studio", "passe"].includes(avant));
-  if (ecran === "accueil") majBibliotheque();
-  if (["salle", "casting", "methode"].includes(ecran)) rendreFil(ecran);
-  if (ecran === "salle") { rendreNoms(); $("#salle-nom").focus(); }
+  if (ecran !== "accueil" && !albumPane.hidden) afficherCollection(false);
+  if (ecran === "accueil" && albumPane.hidden) majBibliotheque();
+  if (["salle", "casting"].includes(ecran)) rendreFil(ecran);
+  else if (!etat.capture) {
+    fermerCamera();
+    if (ecran !== "studio") fermerMicro();
+  }
+  if (ecran === "salle") {
+    rendreNoms();
+    if (!etat.repertoire.length && !cardRoom) $("#salle-nom").focus({ preventScroll: true });
+    /*  */
+      verifierSalle();
+    /*  */
+  }
   if (ecran === "casting") rendreCasting();
-  if (ecran === "methode") majMicroMethode();
   if (ecran !== "studio") window.scrollTo(0, 0);
   rendreWidget();
 }
 
-/** Breadcrumb "✓ 1 Who is here · 2 Who plays whom · 3 How it works · 4 The 3 passes" of the session screens. */
 function rendreFil(ecran) {
   const i = ETAPES_SEANCE.findIndex(([k]) => k === ecran);
   for (const ol of document.querySelectorAll(".fil-seance")) {
     ol.innerHTML = "";
     ETAPES_SEANCE.forEach(([k, nom], j) => {
       const li = document.createElement("li");
-      if (j < i) {
+      if (j < i && ol.closest("#ecran-casting")) {
         li.className = "faite";
-        li.innerHTML = `<button type="button" data-aller="${k}"></button>`;
+        li.innerHTML = `<button type="button" id="step-room" data-aller="${k}"></button>`;
         li.firstChild.textContent = `${j + 1} ${nom}`;
       } else li.textContent = `${j + 1} ${nom}`;
       if (j === i) li.setAttribute("aria-current", "step");
@@ -1630,12 +1736,8 @@ function rendreFil(ecran) {
 }
 
 document.addEventListener("click", (e) => {
-  // bar "Save": saves then starts the export here (the #/v/…/export URL, reloaded or via Back, starts nothing)
-  if (e.target.closest(".bv-export")) { e.preventDefault(); return sauverEtExporter(); }
   const aller = e.target.closest("button[data-aller]");
   if (aller) return afficher(aller.dataset.aller);
-  const passe = e.target.closest("button[data-passe]");
-  if (passe) return allerPasse(+passe.dataset.passe);
   const bv = e.target.closest("button[data-bv]");
   if (bv) {
     const n = bv.dataset.bv;
@@ -1645,54 +1747,299 @@ document.addEventListener("click", (e) => {
 });
 
 // ------------------------------------------------------------------ team (settings, welcome and "who is in the room")
+// The combined room keeps a draft of the cast until the group chooses practice or recording.
+let quickCast = null;
+const cardRoom = $("#ecran-salle").dataset.room === "cards";
+const voiceMenu = $("#voice-menu");
+let picking = null;
+function positionVoiceMenu() {
+  if (!voiceMenu.open) return;
+  const trigger = $('#quick-roles [aria-expanded="true"] strong');
+  if (!trigger) return;
+  const r = trigger.getBoundingClientRect(), gap = 8;
+  const left = Math.min(innerWidth - voiceMenu.offsetWidth - 12, Math.max(12,r.left));
+  const below = innerHeight-r.bottom-12, above = r.top-12;
+  const h = voiceMenu.offsetHeight;
+  const top = below >= h+gap || below >= above ? r.bottom+gap : r.top-h-gap;
+  voiceMenu.style.left = left+"px";
+  voiceMenu.style.top = Math.max(12, Math.min(top,innerHeight-h-12))+"px";
+}
+function chooseVoice(role, card) {
+  picking = role;
+  card.setAttribute("aria-expanded","true");
+  $("#voice-prompt").textContent = "Voice for " + nomAffiche(role);
+  for (const b of document.querySelectorAll("#salle-noms button"))
+    b.setAttribute("aria-pressed",String(role.doubleur === b.textContent));
+  $("#salle-nom").value = "";
+  $("#salle-nom").setCustomValidity("");
+  $("#form-salle").hidden = !!etat.repertoire.length;
+  $("#quick-add").hidden = !etat.repertoire.length;
+  voiceMenu.showModal();
+  positionVoiceMenu();
+  const target = $('#salle-noms [aria-pressed="true"]') || $("#salle-noms button") || $("#salle-nom");
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:"nearest"});
+}
+voiceMenu.addEventListener("close", () => {
+  if (voiceMenu.open) return;
+  picking = null;
+  $('#quick-roles [aria-expanded="true"]')?.setAttribute("aria-expanded","false");
+  $("#salle-nom").value = "";
+  majBoutonSalle();
+});
+voiceMenu.onclick = e => {
+  if (e.target !== voiceMenu) return;
+  const r = voiceMenu.getBoundingClientRect();
+  if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) voiceMenu.close();
+};
+window.addEventListener("resize", positionVoiceMenu);
+$("#quick-add").onclick = () => {
+  $("#quick-add").hidden = true;
+  $("#form-salle").hidden = false;
+  positionVoiceMenu();
+  $("#salle-nom").focus();
+};
+$("#voice-close").onclick = () => voiceMenu.close();
+function assignVoice(name) {
+  const role = picking;
+  const index = quickCast.roles.indexOf(role);
+  if (index < 0 || !etat.repertoire.includes(name)) return;
+  role.doubleur = name;
+  const team = etat.repertoire.filter(n => quickCast.roles.some(role=>role.doubleur === n));
+  const free = quickCast.roles.filter(r => !team.includes(r.doubleur));
+  if (free.length) tirerAuSort({...etat.projet,personnages:quickCast.roles}, team, free);
+  quickCast.key = JSON.stringify(team);
+  voiceMenu.close();
+  selectionnerEquipe(team);
+  $("#quick-roles").children[index]?.focus({preventScroll:true});
+}
+function showQuickCast(shuffle = false) {
+  if (!combinedRoom || !etat.projet || !dansSalle()) return;
+  const team = etat.equipe, panel = $("#quick-cast");
+  panel.hidden = !team.length && !cardRoom;
+  if (!team.length && !cardRoom) { quickCast = null; return; }
+  if (voiceMenu.open) voiceMenu.close();
+  const key = JSON.stringify(team);
+  if (shuffle || quickCast?.key !== key || quickCast.project !== etat.projet) {
+    const roles = etat.projet.personnages.map(role => ({...role}));
+    if (cardRoom && !team.length) for (const role of roles) delete role.doubleur;
+    const assigned = new Set(roles.map(role => role.doubleur));
+    if (shuffle || [...assigned].some(n => !team.includes(n)) ||
+        (!cardRoom && assigned.size < Math.min(team.length, roles.length))) {
+      tirerAuSort({...etat.projet, personnages:roles}, team);
+    }
+    quickCast = {key, roles, project:etat.projet};
+  }
+  const list = $("#quick-roles");
+  const layout = $("#ecran-salle").dataset.room;
+  list.replaceChildren();
+  $("#quick-shuffle").hidden = cardRoom ? etat.repertoire.length < 2 : team.length < 2;
+  for (const role of quickCast.roles) {
+    const row = document.createElement(cardRoom ? "button" : "label");
+    row.innerHTML = '<img alt=""><span></span><small></small>';
+    const image = row.querySelector("img");
+    if (layout) {
+      const frame = document.createElement("picture");
+      image.replaceWith(frame);
+      frame.append(image);
+      image.onload = () => ajusterVignette(image);
+    }
+    image.src = urlPhoto(momentPhoto(etat.projet,role));
+    row.querySelector("span").textContent = nomAffiche(role);
+    row.querySelector("small").textContent = partParole(etat.projet,lignesDe(role));
+    if (layout === "columns") {
+      const share = row.querySelector("small").textContent;
+      row.style.setProperty("--voice-share", share === "<1%" ? "1%" : share);
+    }
+    if (cardRoom) {
+      row.type = "button";
+      row.id = "voice-"+list.childElementCount;
+      row.setAttribute("aria-haspopup","dialog");
+      row.setAttribute("aria-expanded","false");
+      row.setAttribute("aria-controls","voice-menu");
+      const voice = document.createElement("strong");
+      voice.textContent = role.doubleur || "Choose a voice";
+      row.append(voice);
+      row.onclick = () => chooseVoice(role, row);
+      list.append(row);
+      continue;
+    }
+    const select = document.createElement("select");
+    row.append(select);
+    select.setAttribute("aria-label","Voice for " + nomAffiche(role));
+    for (const n of team) select.add(new Option(n,n));
+    select.value = role.doubleur;
+    select.onchange = () => { role.doubleur = select.value; quickHint(); };
+    list.append(row);
+  }
+  quickHint();
+}
+function quickHint() {
+  const waiting = etat.equipe.filter(n => !quickCast.roles.some(role => role.doubleur === n));
+  $("#quick-hint").textContent = cardRoom
+    ? etat.repertoire.length ? "Select a card to change the voice." : "Select a card to add your first voice."
+    : waiting.length ? "No role yet — " + waiting.join(", ")
+    : "Read your lines as they cross the black line. Your take saves automatically.";
+}
+function startQuick(record) {
+  if (!dansSalle() || !quickCast || !etat.equipe.length || salle.attente) return;
+  if (!$("#chargement").hidden) return toast("Loading the scene…");
+  if (record && !microActif()) return;
+  etat.projet.personnages.forEach((role,i) => { role.doubleur = quickCast.roles[i].doubleur; });
+  rendreTout();
+  sauver();
+  entrerPasse(record ? 3 : express ? 2 : 1);
+  if (record) enregistrerPasse3();
+}
+$("#quick-shuffle").onclick = () => {
+  if (cardRoom && etat.equipe.length < 2) selectionnerEquipe(etat.repertoire);
+  showQuickCast(true);
+};
+$("#quick-practice").onclick = async () => { if (!cardRoom) await ajouterNoms($("#salle-nom")); startQuick(false); };
+
+function selectionnerEquipe(noms) {
+  etat.equipe = etat.repertoire.filter(n => noms.includes(n));
+  try { sessionStorage.setItem("doublage-presents", JSON.stringify(etat.equipe)); } catch {}
+  for (const b of document.querySelectorAll("#salle-noms button")) {
+    b.setAttribute("aria-pressed", String(etat.equipe.includes(b.textContent)));
+  }
+  $("#salle-compte").textContent = etat.repertoire.length ? etat.equipe.length + " selected" : "";
+  $("#salle-tous").hidden = etat.repertoire.length < 2;
+  $("#salle-tous").textContent = etat.equipe.length === etat.repertoire.length ? "Clear selection" : "Select all";
+  $("#salle-vide").textContent = etat.repertoire.length ? "Select who’s playing." : "Add a name to get started.";
+  showQuickCast();
+  majBoutonSalle();
+}
+$("#salle-tous").onclick = () => selectionnerEquipe(etat.equipe.length === etat.repertoire.length ? [] : etat.repertoire);
+
 async function sauverEquipe() {
-  const r = await fetch("/api/equipe", { method: "PUT", body: JSON.stringify({ personnes: etat.equipe }) });
-  etat.equipe = (await r.json()).personnes;
+  const r = await fetch("/api/equipe", { method: "PUT", body: JSON.stringify({ personnes: etat.repertoire }) });
+  etat.repertoire = (await r.json()).personnes;
 }
 
 function rendreNoms() {
-  for (const ul of [$("#salle-noms"), $("#reglages-noms"), $("#bv-noms")]) {
-    ul.innerHTML = "";
-    for (const n of etat.equipe) {
-      const li = document.createElement("li");
-      li.innerHTML = `<span></span><button type="button">${ico("fermer")}</button>`;
-      li.firstChild.textContent = n;
-      li.lastChild.setAttribute("aria-label", `Remove ${n}`);
-      li.lastChild.onclick = async () => {
-        etat.equipe = etat.equipe.filter((x) => x !== n);
-        for (const p of etat.projet?.personnages || []) if (p.doubleur === n) delete p.doubleur;
-        await sauverEquipe();
-        rendreNoms();
-        if (etat.projet) { rendreTout(); rendreCasting(); sauver(); }
-      };
-      ul.append(li);
-    }
+  const salleNoms = $("#salle-noms"), reglagesNoms = $("#reglages-noms");
+  salleNoms.replaceChildren();
+  reglagesNoms.replaceChildren();
+  for (const n of etat.repertoire) {
+    const choix = document.createElement("li"), b = document.createElement("button");
+    b.type = "button";
+    b.textContent = n;
+    if (cardRoom && !salleNoms.children.length) b.id = "choose-voice";
+    b.onclick = () => picking && cardRoom ? assignVoice(n) : selectionnerEquipe(etat.equipe.includes(n)
+      ? etat.equipe.filter(x => x !== n) : [...etat.equipe, n]);
+    choix.append(b);
+    salleNoms.append(choix);
+
+    const li = document.createElement("li");
+    li.innerHTML = `<button class="edit-person" type="button"></button><button type="button">${ico("fermer")}</button>`;
+    li.firstChild.textContent = n;
+    li.firstChild.setAttribute("aria-label","Rename " + n);
+    li.firstChild.onclick = () => editPerson(li.firstChild, n);
+    li.lastChild.setAttribute("aria-label", `Remove ${n}`);
+    li.lastChild.onclick = async () => {
+      etat.repertoire = etat.repertoire.filter(x => x !== n);
+      for (const p of etat.projet?.personnages || []) if (p.doubleur === n) delete p.doubleur;
+      await sauverEquipe();
+      rendreNoms();
+      if (etat.projet) { rendreTout(); rendreCasting(); sauver(); }
+    };
+    reglagesNoms.append(li);
   }
-  const nb = etat.equipe.length, np = etat.projet?.personnages.length || 0;
-  $("#salle-vide").hidden = nb > 0;
-  $("#salle-resume").innerHTML = `<strong>${nb} dubber${nb > 1 ? "s" : ""}</strong> for ${np} character${np > 1 ? "s" : ""}. The biggest roles are shared out evenly.`;
-  $("#btn-distribuer").disabled = !nb;
-  // roles all held by people present: keep the casting, otherwise draw at random
-  const complet = nb && np && etat.projet.personnages.every((p) => etat.equipe.includes(p.doubleur));
-  $("#btn-distribuer").innerHTML = complet ? `Next: who plays whom ${ico("fleche")}` : `${ico("melanger")}Deal the roles at random`;
+  if (cardRoom && dansSalle() && etat.projet && !etat.equipe.length) {
+    const saved = etat.repertoire.filter(n => etat.projet.personnages.some(r => r.doubleur === n));
+    selectionnerEquipe(saved.length ? saved : etat.repertoire);
+  } else selectionnerEquipe(etat.equipe);
+  const np = etat.projet?.personnages.length || 0;
+  $("#salle-resume").textContent = np + (np === 1 ? " character" : " characters") + " · " + duree(etat.projet?.duree || 0);
 }
 
+function editPerson(button, oldName) {
+  const input = document.createElement("input");
+  input.value = oldName;
+  input.maxLength = 40;
+  input.setAttribute("aria-label","New name for " + oldName);
+  button.replaceWith(input);
+  input.focus(); input.select();
+  input.onkeydown = e => {
+    e.stopPropagation();
+    if (e.key === "Escape") { input.onblur=null; input.replaceWith(button); button.focus(); }
+    else if (e.key === "Enter") { e.preventDefault(); input.blur(); }
+  };
+  input.onblur = async () => {
+    const value = input.value.trim();
+    if (!value || oldName === value || value.includes(",") || etat.repertoire.includes(value)) {
+      if (value && value !== oldName) toast("Choose a different first name.");
+      input.replaceWith(button);
+      return;
+    }
+    const replace = n => n === oldName ? value : n;
+    const people = etat.repertoire.map(replace);
+    input.disabled=true;
+    try {
+      const response = await fetch("/api/equipe", {method:"PUT",body:JSON.stringify({personnes:people})});
+      if (!response.ok) throw Error();
+      etat.repertoire = (await response.json()).personnes;
+    } catch { input.replaceWith(button); toast("Could not save this name."); return; }
+    etat.equipe = etat.equipe.map(replace);
+    let modified = false;
+    for (const role of etat.projet?.personnages || []) {
+      if (role.doubleur === oldName) { role.doubleur = value; modified = true; }
+    }
+    rendreNoms();
+    if (modified) { rendreTout(); rendreCasting(); sauver(); }
+  };
+}
 async function ajouterNoms(champ) {
-  const noms = champ.value.split(",").map((x) => x.trim()).filter(Boolean);
+  const noms = champ.value.split(",").map(x => x.trim().slice(0, 40)).filter(Boolean);
   if (!noms.length) return;
-  etat.equipe.push(...noms.filter((n) => !etat.equipe.includes(n)));
+  const role = champ.id === "salle-nom" && cardRoom && picking;
+  if (role && noms.length !== 1) {
+    champ.setCustomValidity("Choose one name for this role.");
+    champ.reportValidity();
+    return;
+  }
+  const nouveaux = [...new Set(noms)].filter(n => !etat.repertoire.includes(n));
+  if (role) {
+    const submit = $("#form-salle button");
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      if (nouveaux.length) {
+        const response = await fetch("/api/equipe", {method:"PUT",body:JSON.stringify({personnes:[...etat.repertoire,...nouveaux]})});
+        if (!response.ok) throw Error();
+        etat.repertoire = (await response.json()).personnes;
+      }
+      const index = quickCast.roles.indexOf(role);
+      if (picking === role && voiceMenu.open) assignVoice(noms[0]);
+      rendreNoms();
+      $("#quick-roles").children[index]?.focus({preventScroll:true});
+    } catch {
+      champ.setCustomValidity("Could not save this name. Try again.");
+      champ.reportValidity();
+      champ.setCustomValidity("");
+    }
+    finally { submit.disabled = false; }
+    return;
+  }
   champ.value = "";
-  await sauverEquipe();
+  if (nouveaux.length) {
+    etat.repertoire.push(...nouveaux);
+    await sauverEquipe();
+  }
+  if (champ.id === "salle-nom") etat.equipe.push(...noms);
   rendreNoms();
   rendreCasting();
   champ.focus();
 }
 $("#form-salle").onsubmit = (e) => { e.preventDefault(); ajouterNoms($("#salle-nom")); };
 $("#form-reglages-noms").onsubmit = (e) => { e.preventDefault(); ajouterNoms($("#reglages-nom")); };
-$("#form-bv-noms").onsubmit = (e) => { e.preventDefault(); ajouterNoms($("#bv-nom")); };
+$("#salle-nom").oninput = e => {
+  e.target.setCustomValidity("");
+  majBoutonSalle();
+};
 
-// ------------------------------------------------------------------ session: who is here, then who plays whom
-/** "Open" on a video: always "who is in the room" first, then "who plays whom". */
+// Session setup starts in the room for every layout.
 function demarrerSeance() {
   afficher("salle");
 }
@@ -1703,7 +2050,7 @@ function distribuerSiLibres() {
   const libres = etat.projet.personnages.filter((p) => !p.doubleur || !etat.equipe.includes(p.doubleur));
   if (libres.length === etat.projet.personnages.length) melanger();
   else if (libres.length) { // only characters without a present dubber
-    tirerAuSort({ personnages: libres, repliques: etat.projet.repliques }, etat.equipe);
+    tirerAuSort(etat.projet, etat.equipe, libres);
     rendreTout(); sauver();
   }
 }
@@ -1722,9 +2069,11 @@ function rendreResumeEquipe() {
   ul.innerHTML = "";
   for (const n of etat.equipe) {
     const persos = etat.projet.personnages.filter((p) => p.doubleur === n);
-    const nb = persos.reduce((s, p) => s + lignesDe(p).length, 0);
+    const lignes = persos.flatMap(lignesDe);
+    const nb = lignes.length;
     const li = document.createElement("li");
-    li.innerHTML = `<b></b>${persos.length} character${persos.length > 1 ? "s" : ""} · ${nb} line${nb > 1 ? "s" : ""}`;
+    li.innerHTML = `<b></b><strong>${partParole(etat.projet, lignes)}</strong> · ${nb} line${nb === 1 ? "" : "s"}`;
+    li.title = tempsParole(lignes).toFixed(1) + " seconds of dialogue";
     li.firstChild.textContent = n;
     ul.append(li);
   }
@@ -1733,9 +2082,7 @@ function rendreResumeEquipe() {
 /** The dubber's first name, in the character's colour, is itself the picker. */
 function remplirPilule(sel, p) {
   sel.innerHTML = "";
-  const noms = [...etat.equipe];
-  if (p.doubleur && !noms.includes(p.doubleur)) noms.push(p.doubleur);
-  for (const n of noms) sel.add(new Option(n, n));
+  for (const n of etat.equipe) sel.add(new Option(n, n));
   sel.add(new Option("Nobody", "-"));
   sel.value = p.doubleur || "-";
   sel.classList.toggle("vide", !p.doubleur);
@@ -1744,14 +2091,19 @@ function remplirPilule(sel, p) {
 function rendreCasting() {
   if (!etat.projet) return;
   rendreResumeEquipe();
+  $("#btn-remelanger").hidden = etat.equipe.length < 2;
+  const info = $("#casting-info");
+  info.textContent = !microActif() ? "Practice only. Return to the room to allow the microphone."
+    : salle.erreurCamera || "";
+  info.hidden = !info.textContent;
   const grille = $("#cartes-casting");
   grille.innerHTML = "";
   // biggest roles first
-  const persos = [...etat.projet.personnages].sort((a, b) => lignesDe(b).length - lignesDe(a).length);
+  const total = tempsParole(etat.projet.repliques);
+  const persos = [...etat.projet.personnages].sort((a, b) => tempsParole(lignesDe(b)) - tempsParole(lignesDe(a)));
   for (const p of persos) {
     const lignes = lignesDe(p);
-    const faites = lignes.filter((r) => priseChoisie(r.id)).length;
-    const parole = lignes.reduce((s, r) => s + r.end - r.start, 0);
+    const parole = tempsParole(lignes);
     const longue = [...lignes].sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
     const c = document.createElement("article");
     c.className = "carte-role verre";
@@ -1762,8 +2114,8 @@ function rendreCasting() {
       <div class="corps">
         <div class="nom-ligne"><i class="pastille"></i><label class="sr" for="nom-${p.id}">Character name</label><input id="nom-${p.id}" class="nom-perso" spellcheck="false"></div>
         <div class="par"><span>dubbed by</span><span class="pilule-qui"><select></select>${ico("bas")}</span></div>
-        <p class="stats">${lignes.length} line${lignes.length > 1 ? "s" : ""} · ${parole.toFixed(0)} s of speech · ${faites}/${lignes.length} dubbed</p>
-        <div class="barre-progres"><i style="width:${lignes.length ? (100 * faites) / lignes.length : 0}%"></i></div>
+        <p class="stats"><strong>${partParole(etat.projet, lignes)}</strong> · ${lignes.length} line${lignes.length > 1 ? "s" : ""} · ${parole.toFixed(1)} s of speech</p>
+        <div class="barre-progres"><i style="width:${total ? (100 * parole) / total : 0}%"></i></div>
         <p class="citation"></p>
       </div>`;
     // frame: a moment where the character speaks; the arrows move between their lines
@@ -1783,6 +2135,7 @@ function rendreCasting() {
     const [g, d] = c.querySelectorAll(".fleche");
     g.setAttribute("aria-label", `Previous frame of ${nomAffiche(p)}`);
     d.setAttribute("aria-label", `Next frame of ${nomAffiche(p)}`);
+    g.hidden = d.hidden = moments.length < 2;
     g.onclick = () => pas(-1);
     d.onclick = () => pas(1);
 
@@ -1816,18 +2169,62 @@ function animerTirage() {
   });
 }
 
-$("#btn-distribuer").onclick = () => {
-  const complet = etat.projet.personnages.every((p) => etat.equipe.includes(p.doubleur));
-  if (!complet) distribuerSiLibres();
+function allerCasting() {
+  memo("consignes-vues", "1");
+  const persos = etat.projet.personnages;
+  const complet = persos.every(p => etat.equipe.includes(p.doubleur));
+  // Make room for a newly selected player when the previous cast occupied every role.
+  const places = new Set(persos.map(p => p.doubleur).filter(n => etat.equipe.includes(n)));
+  const libres = persos.filter(p => !etat.equipe.includes(p.doubleur)).length;
+  const repartir = places.size + libres < Math.min(persos.length, etat.equipe.length);
+  if (repartir) melanger();
+  else if (!complet) distribuerSiLibres();
   afficher("casting");
-  if (!complet) animerTirage();
-};
+  if ((!complet || repartir) && etat.equipe.length > 1) animerTirage();
+}
 $("#btn-remelanger").onclick = () => { melanger(); animerTirage(); };
-$("#btn-noms").onclick = () => afficher("salle");
-$("#btn-cest-parti").onclick = () => afficher("methode");
+$("#btn-cest-parti").onclick = () => {
+  if (!$("#chargement").hidden) return toast("Loading the scene…");
+  if (!microActif()) return afficher("salle");
+  entrerPasse(1);
+};
 
 // ------------------------------------------------------------------ library (home)
-const duree = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+// Only the collection changes. The header, Settings controls and their scroll position stay mounted.
+const albumPane = $("#collection-album");
+let montageAlbum;
+async function monterAlbum(selection) {
+  const response = await fetch("/album.html");
+  if (!response.ok) throw Error();
+  const page = new DOMParser().parseFromString(await response.text(), "text/html");
+  albumPane.replaceChildren(...page.querySelectorAll("main, dialog, #record-undo"));
+  $("#album-ajouter").href = "#/new";
+  return initialiserAlbum(albumPane, new URLSearchParams(selection));
+}
+function liensCollection() {
+  const library = $(".library-switch .to-library"), album = $(".library-switch .to-album");
+  library.href = reglagesOuverts() ? "#/settings" : "#/library";
+  album.href = reglagesOuverts() ? "#/album/settings" : "#/album";
+  (albumPane.hidden ? album : library).removeAttribute("aria-current");
+  (albumPane.hidden ? library : album).setAttribute("aria-current", "page");
+}
+function afficherCollection(album, selection) {
+  if (albumPane.hidden === !album) return;
+  $(".biblio").hidden = album;
+  albumPane.hidden = !album;
+  $("#ecran-accueil").setAttribute("aria-labelledby", album ? "titre-album" : "t-accueil");
+  liensCollection();
+  if (!album) {
+    $("#film")?.pause();
+    return;
+  }
+  if (montageAlbum) montageAlbum.then(refresh => refresh?.());
+  else montageAlbum = monterAlbum(selection).catch(() => {
+    montageAlbum = null;
+    albumPane.textContent = "Could not load the album. Check the studio is running and try again.";
+  });
+}
+const duree = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 const ouvertIl = (s) => {
   const j = Math.floor((Date.now() / 1000 - s) / 86400);
   return j <= 0 ? "Opened today" : j === 1 ? "Opened yesterday" : `Opened ${j} days ago`;
@@ -1836,44 +2233,100 @@ const depuis = (s) => { s = Math.max(0, Math.round(s)); return s < 60 ? `${s} s`
 const mmss = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 async function majBibliotheque() {
-  try { rendreBibliotheque(await (await fetch("/api/projets")).json()); } catch (_) {}
+  try {
+    const [liste, album] = await Promise.all([fetch("/api/projets").then(r => r.json()),
+      fetch("/api/album").then(r => r.json()).catch(() => null)]);
+    liste.recente = album?.editions[0];
+    rendreBibliotheque(liste);
+    /*  */
+  } catch (_) {}
+}
+
+function signalerDuree(parent, projet) {
+  if (projet.duree <= 120 || !projet.duree) return;
+  const info = document.createElement("span");
+  info.className = "longue";
+  info.tabIndex = 0;
+  info.setAttribute("role", "note");
+  info.innerHTML = ico("clock") + "<span>Over 2 minutes. This scene may feel long to dub in one go.</span>";
+  parent.append(info);
+}
+
+function rendreVedette(p, edition) {
+  const cadre = $("#vedette");
+  cadre.hidden = !p;
+  if (!p) return;
+  const film = edition?.vues.film;
+  const v = cadre.querySelector("video");
+  const url = film ? "/api/album/video?" + new URLSearchParams({ dossier: p.dossier, nom: film }) : "";
+  if (v.dataset.url !== url) {
+    v.hidden = true;
+    v.dataset.url = url;
+    v.removeAttribute("src");
+    if (url) {
+      v.onloadedmetadata = () => { v.currentTime = v.duration * .595; };
+      v.onseeked = () => { v.hidden = false; };
+      v.src = url;
+    }
+  }
+  cadre.querySelector("img").src = "/api/vignette?" + new URLSearchParams({ projet: p.dossier, t: p.photo });
+  cadre.querySelector(".sur-titre span").textContent = film ? "Latest recording" : "Recently opened";
+  $("#titre-vedette").textContent = edition?.titre || p.titre;
+  const voix = edition?.equipe || p.interpretes || [];
+  $("#gens-vedette").textContent = voix.join(", ");
+  $("#info-vedette").textContent = [duree(p.duree), voix.length && (voix.length + (voix.length === 1 ? " person" : " people")),
+    p.roles + (p.roles === 1 ? " role" : " roles"),
+    p.repliques + (p.repliques === 1 ? " line" : " lines")].filter(Boolean).join("  ·  ");
+  signalerDuree($("#info-vedette"), p);
+  $("#voir-vedette").hidden = !film;
+  $("#voir-vedette").href = "/album.html?" + new URLSearchParams({ dossier: p.dossier, film });
+  $("#jouer-vedette").textContent = film ? "Dub again" : "Open";
+  $("#jouer-vedette").classList.toggle("noir", !film);
+  $("#jouer-vedette").onclick = () => ouvrirProjet(p.dossier);
 }
 
 function rendreBibliotheque(liste = etat.bibliotheque) {
   if (!liste) return;
   etat.bibliotheque = liste;
-  const { projets, ouvert } = liste;
-  const mot = $("#cherche-video").value.trim().toLowerCase();
+  const { projets } = liste;
+  const filtre = $("#filtrer-videos").value, tri = $("#trier-videos").value;
+  const ordre = { short: (a, b) => a.duree - b.duree, roles: (a, b) => a.roles - b.roles,
+    name: (a, b) => a.titre.localeCompare(b.titre) };
+  const selection = projets.find(p => p.dossier === liste.recente?.dossier) || projets[0];
+  const vedette = !express && filtre === "all" && tri === "recent" && !reglagesOuverts() ? selection : null;
+  rendreVedette(vedette, vedette?.dossier === liste.recente?.dossier ? liste.recente : null);
+  $("#t-accueil span").textContent = express ? "Choose a scene" : vedette ? "More videos" : "Your videos";
   const grille = $("#cartes-videos");
   grille.innerHTML = "";
   let n = 0;
-  for (const p of projets) {
-    if (mot && !`${p.titre} ${(p.equipe || []).join(" ")}`.toLowerCase().includes(mot)) continue;
+  for (const p of ordre[tri] ? [...projets].sort(ordre[tri]) : projets) {
+    if (p === vedette) continue;
+    if ((filtre === "short" && p.duree > 120) || (filtre === "started" && (!p.doublees || p.doublees >= p.repliques))
+        || (filtre === "new" && p.doublees)) continue;
+    const voix = p.interpretes || [], roles = p.roles ?? p.personnages;
     n++;
     const c = document.createElement("article");
-    c.className = "carte-video verre" + (p.dossier === ouvert && etat.projet ? " ouverte" : "");
+    c.className = "carte-video scene-air";
     const faites = p.repliques ? Math.round((100 * p.doublees) / p.repliques) : 0;
-    c.innerHTML = `<div class="vignette grain"><img alt="" loading="lazy"><span class="duree">${duree(p.duree || 0)}</span></div>
-      <div class="corps">
-        <h2></h2>
-        <p class="detail">${ouvertIl(p.ouvert_le)} · ${p.repliques} lines</p>
-        <div class="barre-progres" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${faites}" aria-label="${p.doublees} of ${p.repliques} lines dubbed"><i style="width:${faites}%"></i></div>
-        <p class="equipe"></p>
-        <div class="actions-carte">
-          <button type="button" class="btn noir grand" data-a="seance">Open</button>
-          <button type="button" class="btn grand" data-a="studio" title="Fix lines and characters in the studio editor">Studio</button>
-          <button type="button" class="btn grand btn-plus" aria-haspopup="menu" aria-expanded="false" title="More"><svg class="ico" aria-hidden="true"><use href="/icones.svg#options"/></svg></button>
-        </div>
-      </div>`;
+    c.innerHTML = `<button type="button" class="ouvrir-air" data-a="seance">
+      <span class="vignette"><img alt="" loading="lazy"><span class="duree">${duree(p.duree || 0)}</span>
+        ${ico("lecture")}<span class="progression-air" style="width:${faites}%"></span></span>
+      <span class="nom-air"></span>
+      <span class="detail">${ico("equipe")}${roles} role${roles === 1 ? "" : "s"} · ${p.repliques} line${p.repliques === 1 ? "" : "s"}</span>
+      <span class="equipe"></span>
+    </button>
+    <div class="actions-carte"><button type="button" class="btn btn-plus" aria-haspopup="menu" aria-expanded="false" title="More">${ico("options")}</button></div>`;
     const img = c.querySelector("img");
     img.onerror = () => img.remove();
     img.src = `/api/vignette?projet=${encodeURIComponent(p.dossier)}&t=${p.photo}`;
-    c.querySelector("h2").textContent = p.titre;
-    c.querySelector(".equipe").textContent = p.equipe?.length ? p.equipe.join(", ") : "Not dubbed yet";
-    for (const b of c.querySelectorAll("[data-a]")) {
-      b.setAttribute("aria-label", `${b.dataset.a === "seance" ? "Open" : "Studio editor for"} ${p.titre}`);
-      b.onclick = () => ouvrirProjet(p.dossier, b.dataset.a);
-    }
+    c.querySelector(".nom-air").textContent = p.titre.replace(/[⚜️]/gu, "").replace(/\s+/g," ").trim();
+    c.querySelector(".ouvrir-air").title = p.titre + " · " + ouvertIl(p.ouvert_le);
+    signalerDuree(c, p);
+    const personnes = c.querySelector(".equipe");
+    if (voix.length) personnes.textContent = `${voix.length} ${voix.length === 1 ? "person" : "people"} · ${voix.join(", ")}`;
+    else if (p.equipe.length) personnes.textContent = `${p.equipe.length} cast · ${p.equipe.join(", ")}`;
+    personnes.title = personnes.textContent;
+    c.querySelector(".ouvrir-air").onclick = () => ouvrirProjet(p.dossier);
     const plus = c.querySelector(".btn-plus");
     plus.setAttribute("aria-label", `More actions for ${p.titre}`);
     plus.onclick = () => ouvrirMenuCarte(plus, p);
@@ -1886,9 +2339,9 @@ function rendreBibliotheque(liste = etat.bibliotheque) {
   grille.append(prep);
   rendreCartesPrep();
   const enRoute = actives().length;
-  $("#biblio-resume").textContent = projets.length || enRoute
-    ? `${projets.length} prepared video${projets.length > 1 ? "s" : ""}${enRoute ? ` · ${enRoute} on the way` : ""}${mot ? ` · ${n} shown` : ""}`
-    : "Prepare a first video from a link or a file.";
+  $("#biblio-resume").textContent = n + (enRoute ? ` · ${enRoute} preparing` : "");
+  $("#t-accueil").hidden = !n && !enRoute && !!vedette;
+  $("#aucun-resultat").hidden = !!vedette || n > 0 || !projets.length || !!enRoute;
   $("#aucun-projet").hidden = projets.length > 0 || etat.preps.some((p) => p.etat !== "annule" && p.etat !== "fini");
   $("#btn-corbeille").hidden = !liste.corbeille;
   $("#btn-corbeille").textContent = `Bin (${liste.corbeille || 0})`;
@@ -1896,7 +2349,6 @@ function rendreBibliotheque(liste = etat.bibliotheque) {
 
 async function ouvrirProjet(dossier, suite = "seance") {
   if (etat.projet && dossier === etat.bibliotheque?.ouvert) { // already loaded: no need to reload the page
-    if (suite === "studio") { distribuerSiLibres(); return afficher("studio"); }
     if (suite === "casting" && etat.equipe.length) { distribuerSiLibres(); return afficher("casting"); }
     return demarrerSeance();
   }
@@ -1904,19 +2356,28 @@ async function ouvrirProjet(dossier, suite = "seance") {
   toast("Opening…", 8000);
   const r = await fetch("/api/ouvrir", { method: "POST", body: JSON.stringify({ dossier }) });
   if (!r.ok) return toast((await r.json()).erreur || "Could not open this video");
-  history.pushState(null, "", `#/v/${encodeURIComponent(dossier)}/${{ casting: "cast", studio: "studio" }[suite] || "who"}`);
+  history.pushState(null, "", `#/v/${encodeURIComponent(dossier)}/${{ casting: "cast" }[suite] || "who"}`);
   location.reload();
 }
 
-$("#btn-nouvelle").onclick = () => $("#dlg-videos").showModal();
-$("#btn-reprendre").onclick = () => afficher("studio");
+$("#ajouter-video").onclick = $("#btn-nouvelle").onclick = () => $("#dlg-videos").showModal();
 $("#btn-preparer").onclick = async (e) => {
   const id = await lancerPreparation($("#dlg-videos [data-formulaire]"), e.currentTarget);
   if (id == null) return;
   $("#dlg-videos").close();
   ouvrirPrep(id);
 };
-$("#cherche-video").oninput = () => rendreBibliotheque();
+$("#filtrer-videos").onchange = $("#trier-videos").onchange = () => rendreBibliotheque();
+$("#ecran-accueil .logo-air").onclick = $(".library-switch .to-library").onclick = e => {
+  if (!albumPane.hidden) {
+    if (e.currentTarget.tagName === "BUTTON") location.hash = $(".library-switch .to-library").hash;
+    return;
+  }
+  e.preventDefault();
+  $("#filtrer-videos").value = "all"; $("#trier-videos").value = "recent";
+  rendreBibliotheque();
+  window.scrollTo(0, 0);
+};
 
 // ------------------------------------------------------------------ delete a video: bin, Undo, Bin
 // Nothing is erased: the server moves the folder to <projects>/.corbeille; Undo (8 s) or "Bin" restore it.
@@ -1982,7 +2443,7 @@ function demanderSuppression(p, bouton) {
     dlg.close("ok");
     // the open video: the server closed it (ouvert = null), so any opening goes through /api/ouvrir again;
     // etat.projet stays in memory (the display loop reads it) but we can no longer return to the studio
-    if (ouverte) $("#btn-reprendre").hidden = true;
+
     // focus moves to the next card (or the search) before this one disappears
     const cartes = [...document.querySelectorAll("#cartes-videos .carte-video .btn-plus")];
     const i = cartes.indexOf(bouton);
@@ -2027,28 +2488,17 @@ async function rendreCorbeille() {
 }
 $("#btn-corbeille").onclick = async () => { $("#toast").hidden = true; await rendreCorbeille(); $("#dlg-corbeille").showModal(); };
 
-// Settings panel: slides in from the right and pushes the library, or the studio (Settings is reachable from both).
-// One panel: it is moved into the shown screen. In the studio, only one side panel at a time.
+// The same Settings panel pushes the active collection aside.
 const reglagesOuverts = () => $("#pousse-reglages").classList.contains("ouvert");
 function basculerReglages(ouvert = !reglagesOuverts(), rendreFocus = true) {
-  const pousse = $("#pousse-reglages"), studio = document.body.dataset.ecran === "studio";
-  if (ouvert) {
-    const hote = studio ? $("main.studio") : $(".accueil");
-    if (pousse.parentElement !== hote) { pousse.classList.remove("ouvert"); hote.append(pousse); void pousse.offsetWidth; }
-    if (studio && $("#pousse-studio").classList.contains("ouvert")) basculerPanneau(false);
-  }
-  pousse.classList.toggle("ouvert", ouvert);
-  for (const b of document.querySelectorAll("#btn-reglages, .bv-reglages")) b.setAttribute("aria-expanded", ouvert);
+  $("#pousse-reglages").classList.toggle("ouvert", ouvert);
+  liensCollection();
+  if (albumPane.hidden) rendreBibliotheque();
+  $("#btn-reglages").setAttribute("aria-expanded", ouvert);
   if (ouvert) { majSorties(); requestAnimationFrame(dessinerExemple); }
-  else if (rendreFocus) (studio ? document.querySelector(".barre .bv-reglages") : $("#btn-reglages"))?.focus();
+  else if (rendreFocus) $("#btn-reglages").focus();
 }
 $("#btn-reglages").onclick = () => basculerReglages();
-// the shared bar's Settings pill: in the studio it opens/closes the panel; elsewhere it links to studio/settings
-document.addEventListener("click", (e) => {
-  if (!e.target.closest(".bv-reglages") || document.body.dataset.ecran !== "studio") return;
-  e.preventDefault();
-  basculerReglages();
-});
 $("#pousse-reglages").addEventListener("transitionend", (e) => { if (e.target.id === "pousse-reglages") dessinerExemple(); });
 $("#btn-fermer-reglages").onclick = () => basculerReglages(false);
 document.addEventListener("keydown", (e) => {
@@ -2062,7 +2512,19 @@ for (const zone of document.querySelectorAll("[data-formulaire]")) {
   zone.style.display = "flex"; zone.style.flexDirection = "column"; zone.style.gap = "18px";
   // unique ids per form, so each label targets its own field
   for (const champ of zone.querySelectorAll("[data-champ]")) champ.id = `${zone.dataset.formulaire}-${champ.dataset.champ}`;
-  zone.querySelector('[data-champ="fichier"]').onchange = (e) => { if (e.target.files[0]) zone.querySelector('[data-champ="lien"]').value = ""; };
+  const file = zone.querySelector('[data-champ="fichier"]'), link = zone.querySelector('[data-champ="lien"]');
+  if (zone.dataset.formulaire === "bv") {
+    zone.querySelector(".link-label").textContent = "Paste a video link";
+    link.placeholder = "YouTube, Vimeo or X";
+    link.inputMode = "url";
+    zone.querySelector('[data-champ="fin"]').placeholder = "1:30";
+  }
+  const label = zone.querySelector(".file-pick span"), original = label.textContent;
+  file.onchange = () => {
+    if (file.files.length) link.value = "";
+    label.textContent = file.files[0]?.name || original;
+  };
+  link.addEventListener("input", () => { if (link.value) { file.value = ""; label.textContent = original; } });
 }
 
 /** Sends the video (link or file) to the preparation queue; returns the preparation id, or null. */
@@ -2305,10 +2767,14 @@ function rendrePrepDialogue() {
   if (!p) return;
   const titre = { fini: `${p.titre} is ready`, erreur: "Preparation failed", annule: "Preparation cancelled" }[p.etat] || `Preparing ${p.titre}`;
   $("#t-prep").textContent = titre;
-  $("#prep-sous-titre").textContent = p.etat === "en_cours"
-    ? `${depuis(ecoule(p))} so far${p.etape ? ` · step ${p.etape} of 7` : ""} · usually 1 to 3 minutes.\nIt opens by itself on “Who is in the room?” when done.`
-    : p.etat === "attente" ? `${etapeTxt(p)}. It starts by itself.` : p.etat === "erreur" ? "See the log below." : etapeTxt(p);
-  $("#prep-sous-titre").style.whiteSpace = "pre-line";
+  const active = p.etat === "en_cours";
+  $("#prep-sous-titre").textContent = active ? "This scene will open automatically when it’s ready."
+    : p.etat === "erreur" ? "See details below." : etapeTxt(p);
+  $("#prep-progress").hidden = !active;
+  $("#prep-now").textContent = ETAPES_PREP[p.etape - 1]?.[3] || "Starting…";
+  const pct = Math.max(0, Math.min(100, Math.round(p.pourcent || 0)));
+  $("#prep-percent").textContent = pct + "%";
+  $("#prep-bar").value = pct;
   rendreEtapes($("#prep-etapes"), p);
   const journal = $("#nv-journal"), bas = journal.scrollTop + journal.clientHeight >= journal.scrollHeight - 4;
   journal.textContent = (etat.suiviEtapes[p.id]?.journal || []).join("\n");
@@ -2323,7 +2789,7 @@ function rendrePrepDialogue() {
   $("#prep-annuler").hidden = !["attente", "en_cours"].includes(p.etat);
   const ouvrir = $("#prep-ouvrir");
   ouvrir.disabled = p.etat !== "fini";
-  ouvrir.textContent = p.etat === "fini" ? "Open: who is in the room?" : "When ready: who is in the room?";
+  ouvrir.hidden = ouvrir.disabled;
 }
 $("#prep-annuler").onclick = () => annulerPrep(etat.prepSuivie);
 $("#prep-ouvrir").onclick = () => {
@@ -2345,32 +2811,12 @@ function allerEtapeBv(n) {
     if (+li.dataset.n === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
   }
   window.scrollTo(0, 0);
-  if (n === 3) { rendreNoms(); $("#bv-nom").focus(); }
-  if (n === 4) $("#bv-lien")?.focus();
+
+  if (n === 4) $("#ecran-bienvenue [data-formulaire] input")?.focus();
   if (n === 5) rendreBvPrep();
   const titre = document.querySelector(`.bv-etape[data-n="${n}"] h1`);
-  if (n !== 3 && n !== 4 && titre) { titre.tabIndex = -1; titre.focus({ preventScroll: true }); }
+  if (n !== 4 && titre) { titre.tabIndex = -1; titre.focus({ preventScroll: true }); }
 }
-
-$("#bv-micro-ok").onclick = async () => {
-  try {
-    if (ctx.state === "suspended") await ctx.resume();
-    await ouvrirMicro();
-    copierMicros();
-    $("#bv-micro-etat").hidden = false;
-    $("#bv-micro-ok").textContent = "Microphone on";
-    $("#bv-micro-msg").textContent = `Speak: the bars move. Sound card latency: ${Math.round(reglages.latenceAuto() * 1000)} ms, compensated on every take.`;
-  } catch (err) {
-    $("#bv-micro-msg").textContent = etapesMicro(causeMicro(err, await droitMicro())).join(" ");
-    $("#bv-micro-ok").textContent = "Try again";
-  }
-};
-/** The welcome screen's mic list mirrors the one in Settings. */
-function copierMicros(sel = $("#bv-micro")) {
-  sel.innerHTML = $("#micro").innerHTML;
-  sel.value = $("#micro").value;
-}
-$("#bv-micro").onchange = (e) => { $("#micro").value = e.target.value; $("#micro").onchange(); setTimeout(copierMicros, 600); };
 
 $("#bv-preparer").onclick = async (e) => {
   const id = await lancerPreparation($("#ecran-bienvenue [data-formulaire]"), e.currentTarget);
@@ -2380,28 +2826,54 @@ $("#bv-preparer").onclick = async (e) => {
   allerEtapeBv(5);
 };
 
+// All preparation layouts use the same job status and completion controls.
+const preparation = $(".preparation");
+const preparationLayout = new URLSearchParams(location.search).get("layout");
+if (["wave","line","pulse","dial","steps","focus"].includes(preparationLayout)) preparation.dataset.layout = preparationLayout;
+const nomsEtapes = ["Get the video", "Extract sound", "Separate voices", "Write the lines", "Time the words", "Find reactions", "Identify speakers"];
+for (let i = 0; i < 80; i++) {
+  const bar = document.createElement("i");
+  bar.style.height = (9 + Math.abs(Math.sin(i*.22) * Math.cos(i*.72)) * 90) + "%";
+  $(".prep-wave").append(bar);
+}
 function rendreBvPrep() {
   if (document.body.dataset.ecran !== "bienvenue") return;
-  const p = etat.preps.find((x) => x.id === etat.prepSuivie);
+  const p = etat.preps.find(x => x.id === etat.prepSuivie);
   if (!p) return;
+  const done = p.etat === "fini", failed = ["erreur", "annule"].includes(p.etat);
+  const pct = done ? 100 : Math.min(100, Math.max(0, Math.round(p.pourcent || 0)));
+  const step = p.etape || 0;
+  $("#prep-heading").textContent = done ? "Your scene is ready" : failed ? "Preparation stopped" : "Preparing your scene";
   $("#bv-prep-titre").textContent = p.titre;
-  $("#bv-prep-temps").textContent = p.etat === "fini" ? etapeTxt(p)
-    : p.etat === "erreur" ? "Preparation failed: open it from the library to see the log"
-    : `${depuis(ecoule(p))} so far${p.etape ? ` · step ${p.etape} of 7` : ""}`;
-  $("#bv-prep-barre").style.width = `${p.pourcent ?? 0}%`;
-  $("#bv-prep-barre").parentElement.setAttribute("aria-valuenow", p.pourcent ?? 0);
-  rendreEtapes($("#bv-prep-etapes"), p);
-  $("#bv-distribuer").disabled = p.etat !== "fini";
+  $("#prep-stage").textContent = done ? "Time to choose your roles" : failed ? "Open the library for details" : ETAPES_PREP[step-1]?.[3] || "Waiting to start";
+  $("#bv-prep-temps").textContent = done ? etapeTxt(p) : failed ? "" : [step && ("Step " + step + " of 7"), depuis(ecoule(p)) + " elapsed"].filter(Boolean).join(" · ");
+  $(".prep-graphic").setAttribute("aria-valuenow", pct);
+  preparation.style.setProperty("--progress", pct + "%");
+  $("#prep-value").textContent = pct + "%";
+  for (const [i,bar] of [...$(".prep-wave").children].entries()) bar.classList.toggle("past", i < pct * .8);
+  const list = $("#bv-prep-etapes");
+  list.replaceChildren(...nomsEtapes.map((name,i) => {
+    const li = document.createElement("li");
+    if (done || i + 1 < step) li.className = "done";
+    else if (i + 1 === step) li.setAttribute("aria-current","step");
+    const n = document.createElement("span");
+    if (li.className) n.innerHTML = ico("ok"); else n.textContent = i + 1;
+    li.append(n,name);
+    return li;
+  }));
+  $(".prep-tip").hidden = done || failed;
+  $("#bv-distribuer").hidden = !done;
+  $('[data-bv="biblio"]').hidden = done;
 }
 $("#bv-distribuer").onclick = () => {
   const p = etat.preps.find((x) => x.id === etat.prepSuivie);
-  if (p?.projet) ouvrirProjet(p.projet, "casting");
+  if (p?.projet) ouvrirProjet(p.projet);
 };
 
-// mic level (welcome and Settings): read from the same worklet as the capture
+// mic level (room and Settings): read from the same worklet as the capture
 (function boucleNiveaux() {
   const n = Math.min(1, (etat.micro?.niveau || 0) * 8);
-  for (const zone of [$("#bv-niveau"), $("#niveau-reglages"), $("#dm-niveau"), $("#mm-niveau")]) {
+  for (const zone of [$("#niveau-reglages"), $("#mm-niveau")]) {
     if (zone.offsetParent === null) continue;
     const barres = zone.children;
     for (let i = 0; i < barres.length; i++) {
@@ -2427,18 +2899,19 @@ function entrerPasse(n) {
   scene.dataset.passe = n;
   document.body.dataset.ecran = "passe";
   for (const li of document.querySelectorAll(".etapes li")) li.classList.toggle("faite", +li.dataset.n < n);
-  for (const b of document.querySelectorAll("[data-etape-passe]")) {
+  for (const b of document.querySelectorAll(".etapes [data-etape-passe]")) {
     if (+b.dataset.etapePasse === n) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
   }
   majPasse.cle = null;
   // pass 1: the line timeline moves into the dark bottom bar; otherwise it goes back to its place
   if (n === 1) document.querySelector(".pb-apercu").append($("#apercu"));
   else $(".rythmo-cadre").after($("#apercu"));
-  if (!enPleinEcran()) {
+  if (!enPleinEcran() && (scene.requestFullscreen || scene.webkitRequestFullscreen)) {
     Promise.resolve((scene.requestFullscreen || scene.webkitRequestFullscreen).call(scene))
       .then(() => navigator.keyboard?.lock?.(["Escape"])) // Esc then reaches the page: it stops a take without exiting
       .catch(() => {});
   }
+  if (combinedRoom) $("#pb-suite").firstChild.textContent = microActif() ? "Next " : "Set up mic ";
   if (n === 3) {
     // everyone at once: all lines big on the band; the studio choice comes back on exit
     if (!("persoAvantPasse" in etat)) etat.persoAvantPasse = etat.persoActif;
@@ -2446,16 +2919,18 @@ function entrerPasse(n) {
     const premiere = fileRec()[0];
     if (premiere) { // the band and HUD show the scene start, where recording will begin
       selectionner(premiere.id);
-      etat.posPause = Math.max(0, premiere.start - reglages.preroll);
-      $("#video").currentTime = etat.posPause;
+      etat.posPause = 0;
+      $("#video").currentTime = 0;
+      $("#capture-mode").textContent = cameraActive() ? "Mic + camera · Film muted" : "Mic only · Film muted";
     }
     rendrePasseBas();
   } else jouer(0, { mode: n === 1 ? "original" : "repetition" });
 }
 
-function quitterPasse(vers = "methode") {
-  if (!etat.passe) return;
-  if (etat.capture) arreter(); else if (etat.lecture) arreter(false);
+function quitterPasse(vers = combinedRoom ? "salle" : "casting") {
+  if (!etat.passe || etat.run) return;
+  if (etat.capture) return arreter();
+  if (etat.lecture) arreter(false);
   etat.passe = null;
   delete scene.dataset.passe;
   if ("persoAvantPasse" in etat) { etat.persoActif = etat.persoAvantPasse; delete etat.persoAvantPasse; sauver(); }
@@ -2475,7 +2950,7 @@ function majPasse(t) {
     r = rs.find((x) => t >= x.start - 0.15 && t <= x.end + 0.15);
     if (r) { const p = persoDe(r.perso); petit = `${nomAffiche(p)} speaks`; grand = p.doubleur ? `${p.doubleur}'s role` : ""; }
   } else if (n === 2) {
-    r = rs.find((x) => t >= x.start - 1.5 && t <= x.end);
+    r = rs.find((x) => t >= x.start - 2 && t <= x.end);
     if (r) {
       const p = persoDe(r.perso), reste = r.start - t;
       petit = "Your turn";
@@ -2483,7 +2958,7 @@ function majPasse(t) {
       apres = `${p.doubleur ? nomAffiche(p) + " · " : ""}${reste > 0.05 ? `in ${Math.ceil(reste)} s` : "now"}`;
     }
   } else if (etat.capture?.tout) { // everyone continuously: whose turn, line by line
-    r = fileRec().find((x) => x.end >= t - 0.1);
+    r = rs.find((x) => x.end >= t);
     if (r) {
       const p = persoDe(r.perso), reste = r.start - t;
       petit = "Your turn";
@@ -2498,6 +2973,14 @@ function majPasse(t) {
       grand = p.doubleur || nomAffiche(p);
       apres = `${nomAffiche(p)} · ${fileRec().length} lines`;
     }
+  }
+  const suite = $("#passe-suite");
+  const prochaine = n > 1 && rs.find(x => x.perso !== r?.perso && x.start > t && x.start <= t + 5);
+  suite.hidden = !prochaine;
+  if (prochaine) {
+    const p = persoDe(prochaine.perso);
+    const texte = "Next · " + etiquetteRole(p) + " · " + Math.ceil(prochaine.start - t) + " s";
+    if (suite.textContent !== texte) suite.textContent = texte;
   }
   const bulle = $("#passe-appel");
   const cle = r ? `${n}|${r.id}|${petit}|${grand}|${apres}` : "";
@@ -2521,7 +3004,7 @@ function majPasse(t) {
 
 /** Pass 3: a single button, "Record the scene · R" then "Stop · Esc". */
 function rendrePasseBas() {
-  if (!etat.capture) $("#pb-rec").innerHTML = ico("rec") + "Record the scene · R";
+  if (!etat.capture) $("#pb-rec").innerHTML = ico("rec") + "Record";
   majPasse.cle = null;
 }
 
@@ -2543,11 +3026,20 @@ $("#pb-rec").onclick = enregistrerPasse3;
 $("#btn-sortir-passe").onclick = () => quitterPasse();
 
 // "1 Listen · 2 Rehearse · 3 Record" dots: switch pass directly, staying fullscreen.
-// Pass 3 goes through the mic check (allerPasse → microAvant); during a
+// Pass 3 checks the mic in allerPasse; during a
 // recording we first ask "Stop the recording?" (the current run is not kept).
 function changerPasse(n) {
-  if (!etat.passe || n === etat.passe) return;
-  if (etat.capture) { $("#dlg-changer").dataset.vers = n; return $("#dlg-changer").showModal(); }
+  if (!etat.passe || etat.run || n === etat.passe) return;
+  if (etat.capture) {
+    const dlg = $("#dlg-changer");
+    if (dlg.open) return;
+    scene.append(dlg);
+    dlg.dataset.vers = n;
+    $("#t-changer").textContent = n === 1 ? "Go back to Listen?" : "Go back to Rehearse?";
+    $("#changer-info").textContent = "This will discard the recording in progress. Your saved recordings stay in the album.";
+    $("#changer-ok").textContent = n === 1 ? "Discard and listen" : "Discard and rehearse";
+    return dlg.showModal();
+  }
   if (etat.lecture) arreter(false);
   allerPasse(n);
 }
@@ -2562,38 +3054,22 @@ $("#changer-ok").onclick = () => {
   allerPasse(n);
 };
 
-// The other pages (Lines, Characters) edit characters or ask to go to a line.
 canal.onmessage = async ({ data }) => {
-  if (!etat.projet) return;
-  if (data.type === "exporter") sauverEtExporter(); // bar "Save", clicked on Lines or Characters
-  else if (data.type === "maj") {
-    const d = await (await fetch("/api/projet")).json();
-    etat.projet.personnages = d.personnages;
-    etat.projet.titre = d.titre;
-    etat.equipe = (await (await fetch("/api/equipe")).json()).personnes;
-    rendreTout(); rendreNoms(); rendreCasting();
-  } else if (data.type === "aller") allerReplique(data.replique); // old Lines tab not reloaded yet
+  if (!etat.projet || data.type !== "maj" || etat.capture || etat.run) return;
+  const d = await (await fetch("/api/projet")).json();
+  if (d.aucun || d.revision !== etat.projet.revision) return;
+  etat.projet.personnages = d.personnages;
+  etat.projet.titre = d.titre;
+  etat.repertoire = (await (await fetch("/api/equipe")).json()).personnes;
+  rendreTout(); rendreNoms(); rendreCasting();
 };
-
-/** Selects line `rid` in the studio and puts playback just before it (click on a Lines page row). */
-function allerReplique(rid) {
-  const r = repliqueDe(rid);
-  if (!r) return;
-  if (!estMienne(r)) { etat.persoActif = r.perso; }
-  etat.sel = r.id;
-  arreter(false);
-  allerA(Math.max(0, r.start - 1));
-  rendreTout();
-  if (!etat.passe) afficher("studio");
-  document.querySelector(".repliques li.sel")?.scrollIntoView({ block: "center" });
-}
 
 // Fullscreen on the whole scene (video + rhythm band + controls), not just the video:
 // the band is needed to dub.
 function enPleinEcran() { return document.fullscreenElement || document.webkitFullscreenElement; }
 function basculerPleinEcran() {
   if (enPleinEcran()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-  else microAvant(() => Promise.resolve((scene.requestFullscreen || scene.webkitRequestFullscreen).call(scene)).catch(() => {}), false);
+  else (scene.requestFullscreen || scene.webkitRequestFullscreen)?.call(scene)?.catch(() => {});
 }
 
 // ------------------------------------------------------------------ mic before fullscreen
@@ -2624,170 +3100,156 @@ function causeMicro(err, etatPermission) {
 function etapesMicro(cause) {
   const appli = NAVIGATEUR || "your browser";
   const macos = `System Settings → Privacy & Security → Microphone: turn on ${appli}, then quit and reopen ${appli}.`;
-  if (cause === "absent") return ["No microphone found: plug one in (or pick another in Settings), then press Try again."];
-  if (cause === "occupe") return ["Another app is using the microphone: close it, then press Try again.", ...(MAC ? [`Still nothing? ${macos}`] : [])];
-  if (cause === "systeme") return MAC ? [macos, "Come back here and press Try again."]
-    : ["Your system blocks the microphone for this browser: allow it in the system's privacy settings, then press Try again."];
-  if (cause === "ferme") return ["The browser's question was closed. Press Try again to see it again."];
+  if (cause === "absent") return ["No microphone found: plug one in (or pick another in Settings), then press Allow microphone."];
+  if (cause === "occupe") return ["Another app is using the microphone: close it, then press Allow microphone.", ...(MAC ? [`Still nothing? ${macos}`] : [])];
+  if (cause === "systeme") return MAC ? [macos, "Come back here and press Allow microphone."]
+    : ["Your system blocks the microphone for this browser: allow it in the system's privacy settings, then press Allow microphone."];
+  if (cause === "ferme") return ["The browser's question was closed. Press Allow microphone to see it again."];
   const site = {
-    Safari: ["Safari menu → Settings for localhost… → Microphone: Allow.", "Reload the page (⌘R), then press Try again."],
-    Firefox: ["Click the permissions icon (the crossed-out microphone) left of the address bar and remove the block.", "Reload the page, then press Try again."],
-  }[NAVIGATEUR] || ["Click the site settings icon left of the address bar → Microphone: Allow.", "Reload the page, then press Try again."];
-  return MAC ? [...site, `Still blocked? ${macos}`] : site;
+    Safari: ["Safari menu → Settings for localhost… → Microphone: Allow.", "Reload the page (⌘R), then click Allow microphone."],
+    Firefox: ["Click the permissions icon (the crossed-out microphone) left of the address bar and remove the block.", "Reload the page, then press Allow microphone."],
+  }[NAVIGATEUR] || ["Click the site settings icon left of the address bar → Microphone: Allow.", "Reload the page, then press Allow microphone."];
+  return MAC ? [...site, macos] : site;
 }
 
-const dm = { suite: null, oblige: false, sansMicro: false };
+// Permissions are handled in the room. Camera failure never blocks the mic.
+const salle = { attente: false, erreur: "", erreurCamera: "" };
+const dansSalle = () => document.body.dataset.ecran === "salle";
+const microActif = () => etat.micro?.stream.getAudioTracks()[0]?.readyState === "live";
+const cameraActive = () => etat.camera?.getVideoTracks()[0]?.readyState === "live";
+const cameraVoulue = () => $("#salle-camera").checked;
+$("#salle-camera").checked = memo("camera") !== "off";
 
-/** "granted" | "prompt" | "denied"; without the Permissions API for the mic: "prompt" (the dialog will try getUserMedia). */
-async function droitMicro() {
-  if (etat.micro) return "granted";
-  try { return (await navigator.permissions.query({ name: "microphone" })).state; } catch (_) { return "prompt"; }
+function fermerCamera() {
+  etat.camera?.getTracks().forEach(piste => piste.stop());
+  etat.camera = null;
+  $("#salle-apercu").srcObject = null;
+  $("#salle-apercu").hidden = true;
 }
 
-/** Pass n: the mic first (only pass 3 really needs it), then fullscreen. */
-function allerPasse(n) {
-  // between passes 1 and 2, already fullscreen, nothing will ask for the mic
-  if (n < 3 && etat.passe) return entrerPasse(n);
-  return microAvant(() => entrerPasse(n), n === 3);
-}
-
-/** Runs `suite` (which goes fullscreen) if the mic is allowed; otherwise the "Allow the microphone" dialog first. */
-async function microAvant(suite, oblige) {
-  if (!oblige && dm.sansMicro) return suite();
-  const droit = await droitMicro();
-  if (droit === "granted") return suite();
-  // already fullscreen (pass 2 → 3): exit it, the dialog opens on the method screen
-  if (etat.passe) quitterPasse();
-  else if (enPleinEcran()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-  dm.suite = suite;
-  dm.oblige = oblige;
-  $("#dm-msg").textContent = "";
-  if (droit === "denied") rendreEtapesDlg("bloque");
-  etatDlgMicro(droit === "denied" ? "refuse" : "demande");
-  if (!$("#dlg-micro").open) $("#dlg-micro").showModal();
-}
-
-function rendreEtapesDlg(cause) {
-  const ol = $("#dm-etapes");
-  ol.replaceChildren(...etapesMicro(cause).map((t) => Object.assign(document.createElement("li"), { textContent: t })));
-}
-
-function etatDlgMicro(e, cause = "bloque") {
-  const dlg = $("#dlg-micro");
-  dlg.dataset.etat = e;
-  for (const el of dlg.querySelectorAll("[data-pour-etat]")) el.hidden = el.dataset.pourEtat !== e;
-  $("#dm-sans").hidden = e !== "refuse" || dm.oblige;
-  $("#t-micro").textContent = e === "ok" ? "Microphone on"
-    : e === "refuse" ? { absent: "No microphone found", occupe: "The microphone is busy", ferme: "The microphone is not allowed yet" }[cause]
-      || "The microphone is blocked"
-    : "Allow the microphone before we go fullscreen";
-  $("#dm-chapo").textContent = e === "ok"
-    ? `Speak: the bars move. Sound card latency: ${Math.round(reglages.latenceAuto() * 1000)} ms, compensated on every take.`
-    : e === "refuse"
-      ? (dm.oblige ? "Pass 3 records your voice, so it needs the microphone." : "Passes 1 and 2 work without it; pass 3 will need it.")
-      : "Your browser asks once. Answer it here: in fullscreen its question gets in the way of the film.";
-  if (e === "ok") copierMicros($("#dm-micro"));
-}
-
-async function autoriserMicroDlg() {
-  const avant = $("#dlg-micro").dataset.etat;
-  try {
-    if (ctx.state === "suspended") await ctx.resume();
-    await ouvrirMicro(); // same flow as Settings and recording (latency measured along the way)
-    etatDlgMicro("ok");
-    $("#dm-msg").textContent = "";
-    $("#dm-go").focus();
-  } catch (err) {
-    const cause = causeMicro(err, await droitMicro());
-    rendreEtapesDlg(cause);
-    etatDlgMicro("refuse", cause);
-    $("#dm-msg").textContent = avant === "refuse" && cause === "bloque" ? "Still blocked. Follow the steps above, then try again." : "";
+function majBoutonSalle() {
+  const b = $("#btn-distribuer");
+  b.disabled = salle.attente || !(etat.equipe.length || $("#salle-nom").value.trim());
+  $("#salle-vide").hidden = !b.disabled || salle.attente;
+  const blocked = !!salle.erreur;
+  b.disabled ||= blocked;
+  $("#mm-retry").hidden = !blocked;
+  $("#mm-retry").disabled = salle.attente;
+  $("#mm-retry").textContent = salle.attente ? "Checking…" : "Allow microphone";
+  b.textContent = blocked ? "Choose roles" : salle.attente ? "Checking devices…"
+    : !microActif() ? (cameraVoulue() ? "Allow mic & camera" : "Allow microphone")
+    : cameraVoulue() && !cameraActive() && !salle.erreurCamera ? "Allow camera" : "Choose roles";
+  if (combinedRoom) {
+    $("#quick-practice").disabled = salle.attente || !(etat.equipe.length || $("#salle-nom").value.trim());
+    const ready = microActif() && (!cameraVoulue() || cameraActive() || !!salle.erreurCamera);
+    if (blocked || (!salle.attente && ready)) b.textContent = "Record";
   }
-}
-$("#dm-autoriser").onclick = autoriserMicroDlg;
-$("#dm-reessayer").onclick = autoriserMicroDlg;
-$("#dm-go").onclick = () => { $("#dlg-micro").close(); dm.suite?.(); }; // this click is the fullscreen gesture
-$("#dm-sans").onclick = () => { dm.sansMicro = true; $("#dlg-micro").close(); dm.suite?.(); };
-$("#dm-micro").onchange = (e) => {
-  $("#micro").value = e.target.value; $("#micro").onchange();
-  setTimeout(() => copierMicros($("#dm-micro")), 600);
-};
-// ------------------------------------------------------------------ mic on the method screen
-// "How it works" shows the mic permission and greys out the fullscreen start until it is granted.
-// Passes 1–2: "Continue without the microphone"; pass 3 always requires it.
-// Safari (16+): permissions.query may answer "prompt" after a session grant, and "change" does not
-// always fire: a successful getUserMedia counts as a grant (mm.vu), and the state is re-read when the window regains focus.
-const mm = { statut: null, vu: false, essai: false, cause: "" }; // essai: mic opening in progress; cause: last failure
-
-/** The mic PermissionStatus (listened to once), or null without the Permissions API. */
-function statutMicro() {
-  mm.statut ??= Promise.resolve(navigator.permissions?.query({ name: "microphone" }))
-    .then((s) => { s?.addEventListener("change", () => { mm.cause = ""; majMicroMethode(); }); return s || null; }, () => null);
-  return mm.statut;
+  $("#salle-micro").disabled = salle.attente || (blocked && salle.erreur === "bloque");
+  $("#salle-camera").disabled = salle.attente;
+  $(".materiel").classList.toggle("mic-blocked", blocked);
 }
 
-async function majMicroMethode() {
-  const s = await statutMicro();
-  let droit = etat.micro || mm.vu ? "granted" : s?.state || "prompt";
-  if (droit === "denied") mm.vu = false;
-  // already allowed: open the mic (no browser prompt) to show its name and level
-  if (droit === "granted" && !etat.micro && !mm.essai && document.body.dataset.ecran === "methode") {
-    mm.essai = true;
-    try { if (ctx.state === "suspended") ctx.resume().catch(() => {}); await ouvrirMicro(); mm.vu = true; }
-    catch (e) { mm.cause = causeMicro(e, s?.state); droit = mm.cause === "ferme" ? "prompt" : "denied"; }
-    finally { mm.essai = false; } // guard against two simultaneous openings
-  }
-  rendreMicroMethode(droit);
+function aideMicro(cause = "") {
+  salle.erreur = cause;
+  $("#mm-niveau").hidden = !microActif();
+  const steps = cause ? etapesMicro(cause) : [];
+  $("#mm-help").hidden = steps.length < 2;
+  $("#mm-help").open = false;
+  $("#mm-help p").textContent = steps.slice(1).join(" ");
+  $("#mm-aide").textContent = cause ? steps[0]
+    : microActif() ? "Speak to check the level." : "Allow the microphone to record your voices.";
+  $("#conseils").hidden = combinedRoom ? !cause || !cardRoom : !!memo("consignes-vues") && microActif() && !cause;
+  majBoutonSalle();
 }
 
-function rendreMicroMethode(droit) {
-  if (droit === "granted") mm.cause = "";
-  if (droit === "denied" && !mm.cause) mm.cause = "bloque";
-  const ok = droit === "granted";
-  const e = ok ? "ok" : mm.cause === "absent" ? "absent" : droit === "denied" || (mm.cause && mm.cause !== "ferme") ? "refuse" : "demande";
-  $("#mm").dataset.etat = e;
-  const nom = etat.micro?.stream.getAudioTracks()[0]?.label || "";
-  $("#mm-texte").textContent = ok ? `Microphone allowed ✓${nom ? ` · ${nom}` : ""}`
-    : e === "refuse" ? (mm.cause === "occupe" ? "Microphone busy" : "Microphone blocked")
-    : e === "absent" ? "No microphone found" : "Microphone not allowed yet";
-  $("#mm-niveau").hidden = !(ok && etat.micro);
-  $("#mm-autoriser").hidden = ok;
-  $("#mm-autoriser").textContent = e === "demande" ? "Allow the microphone" : "Try again";
-  const aide = ok ? "" : mm.cause ? etapesMicro(mm.cause).join(" ") : "Your browser asks once: answer it here, before fullscreen.";
-  $("#mm-aide").textContent = aide;
-  $("#mm-aide").hidden = !aide;
-  $("#mm-sans").hidden = ok || dm.sansMicro;
-  if (!ok && dm.sansMicro) $("#mm-aide").textContent += " Passes 1 and 2 without the microphone; pass 3 will need it.";
-  for (const b of document.querySelectorAll("#ecran-methode [data-passe]")) {
-    const permis = ok || (dm.sansMicro && +b.dataset.passe < 3);
-    b.disabled = !permis;
-    b.setAttribute("aria-disabled", !permis);
-    if (permis) { b.removeAttribute("title"); b.removeAttribute("aria-describedby"); }
-    else {
-      b.title = +b.dataset.passe === 3 ? "Pass 3 records your voice: allow the microphone first"
-        : "Allow the microphone first (or continue without it for passes 1 and 2)";
-      b.setAttribute("aria-describedby", "mm-texte mm-aide");
-    }
+async function permission(nom) {
+  try { return await navigator.permissions.query({ name: nom }); } catch { return null; }
+}
+
+async function verifierSalle() {
+  salle.erreurCamera = "";
+  $("#camera-statut").textContent = "";
+  aideMicro();
+  await listerMicros().catch(() => {});
+  const [micro, camera] = await Promise.all([permission("microphone"), permission("camera")]);
+  if (!dansSalle() || salle.attente) return;
+  if (salle.permission) salle.permission.onchange = null;
+  salle.permission = micro;
+  if (micro) micro.onchange = () => {
+    if (dansSalle() && !salle.attente) verifierSalle();
+  };
+  if (micro?.state === "denied") { fermerMicro(); fermerCamera(); return aideMicro("bloque"); }
+  if (microActif() || micro?.state === "granted") {
+    await preparerSalle(false, camera?.state === "granted");
   }
 }
 
-// "Allow" / "Try again": getUserMedia is called from the click itself (the browser only asks on a user gesture)
-$("#mm-autoriser").onclick = async () => {
+async function preparerSalle(avancer, camera) {
+  if (salle.attente) return;
+  salle.attente = true;
+  majBoutonSalle();
   try {
     if (ctx.state === "suspended") ctx.resume().catch(() => {});
-    await ouvrirMicro(); // same flow as the dialog, Settings and recording
-    mm.vu = true;
-    mm.cause = "";
-  } catch (err) {
-    const s = await statutMicro();
-    mm.cause = causeMicro(err, s?.state);
-    return rendreMicroMethode(mm.cause === "ferme" ? "prompt" : "denied");
+    await ouvrirMicro();
+    if (!dansSalle()) return fermerMicro();
+    aideMicro();
+    if (camera && cameraVoulue() && !cameraActive()) {
+      try {
+        if (!window.MediaRecorder) throw new Error("Camera recording unavailable");
+        etat.camera = await navigator.mediaDevices.getUserMedia({ audio: false,
+          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+        if (!dansSalle() || !cameraVoulue()) return fermerCamera();
+        salle.erreurCamera = "";
+        $("#salle-apercu").srcObject = etat.camera;
+        $("#salle-apercu").hidden = false;
+        etat.camera.getVideoTracks()[0].onended = () => {
+          fermerCamera();
+          salle.erreurCamera = "Camera disconnected. You can still dub the film.";
+          $("#camera-statut").textContent = salle.erreurCamera;
+          if (etat.passe) $("#capture-mode").textContent = "Mic only · Film muted";
+          if (document.body.dataset.ecran === "casting") rendreCasting();
+          majBoutonSalle();
+        };
+      } catch {
+        salle.erreurCamera = "Camera unavailable. You can still dub the film with the microphone.";
+      }
+      $("#camera-statut").textContent = salle.erreurCamera;
+    }
+    if (avancer && dansSalle() && etat.equipe.length) allerCasting();
+  } catch (e) {
+    if (dansSalle()) { fermerCamera(); aideMicro(causeMicro(e, (await permission("microphone"))?.state)); }
+  } finally {
+    salle.attente = false;
+    majBoutonSalle();
   }
-  majMicroMethode();
+}
+
+$("#salle-camera").onchange = () => {
+  memo("camera", cameraVoulue() ? "on" : "off");
+  salle.erreurCamera = "";
+  $("#camera-statut").textContent = "";
+  if (!cameraVoulue()) fermerCamera();
+  majBoutonSalle();
 };
-$("#mm-sans").onclick = () => { dm.sansMicro = true; majMicroMethode(); };
-$("#dlg-micro").addEventListener("close", () => majMicroMethode());
-window.addEventListener("focus", () => { if (document.body.dataset.ecran === "methode") majMicroMethode(); });
+$("#salle-micro").onchange = () => {
+  fermerMicro();
+  $("#micro").value = $("#salle-micro").value;
+  sauverReglages();
+  preparerSalle(false, false);
+};
+$("#btn-distribuer").onclick = async () => {
+  if (!cardRoom) await ajouterNoms($("#salle-nom"));
+  if (!etat.equipe.length || !dansSalle()) return;
+  if (combinedRoom && microActif() && (!cameraVoulue() || cameraActive() || salle.erreurCamera)) return startQuick(true);
+  // A permission request must never silently start a recording.
+  preparerSalle(!combinedRoom, !salle.erreurCamera);
+};
+$("#mm-retry").onclick = () => preparerSalle(false, !salle.erreurCamera);
+window.addEventListener("pagehide", () => { fermerCamera(); fermerMicro(); });
+function allerPasse(n) {
+  if (n === 3 && !microActif()) return quitterPasse("salle");
+  entrerPasse(n);
+}
 
 function surPleinEcran() {
   const on = !!enPleinEcran();
@@ -2814,9 +3276,13 @@ $("#video").addEventListener("dblclick", () => { if (!etat.passe) basculerPleinE
 
 document.addEventListener("keydown", (e) => {
   const ecran = document.body.dataset.ecran;
+  if (etat.run) return;
   if (ecran !== "studio" && ecran !== "passe") return;
   if (e.target.closest("input, select, [contenteditable], dialog, #reglages")) return;
   if (ecran === "passe") {
+    if (!e.metaKey && !e.ctrlKey && ["+", "=", "-", "_"].includes(e.key)) {
+      e.preventDefault(); return changerPolice(["+", "="].includes(e.key) ? 0.2 : -0.2);
+    }
     if (e.key === "Escape") { e.preventDefault(); etat.capture ? arreter() : quitterPasse(); }
     else if (e.code === "Space" && etat.passe !== 3) { e.preventDefault(); $("#pb-lecture").click(); }
     else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && etat.passe !== 3) { e.preventDefault(); passeLigne(e.key === "ArrowRight" ? 1 : -1); }
@@ -2839,10 +3305,10 @@ document.addEventListener("keydown", (e) => {
 
 // ------------------------------------------------------------------ addresses: one screen = one URL
 // Each screen has its own URL so a reload or Back keeps the user's place.
-// Hash routes (the static server always serves "/"): #/library, #/settings, #/new, #/prep/<id>, #/welcome/<n>,
+// Hash routes (the static server always serves "/"): #/library, #/settings, #/album, #/album/settings, #/new, #/prep/<id>, #/welcome/<n>,
 // #/v/<folder>/who|cast|method|studio|studio/settings|pass/<n>|done|export. The URL is derived from the page (routeCourante) and pushed
 // to history on every change; Back/Forward and reload go through allerRoute.
-const ROUTE_ECRAN = { who: "salle", cast: "casting", method: "methode", studio: "studio" };
+const ROUTE_ECRAN = { who: "salle", cast: combinedRoom ? "salle" : "casting", method: "salle" };
 const route = { applique: false };
 
 /** The address of what is shown: screen, pass, welcome step, open dialog, Settings. */
@@ -2857,7 +3323,8 @@ function routeCourante() {
   if (k) return v(k === "studio" && reglagesOuverts() ? "studio/settings" : k);
   if ($("#dlg-prep").open && etat.prepSuivie != null) return `#/prep/${encodeURIComponent(etat.prepSuivie)}`;
   if ($("#dlg-videos").open) return "#/new";
-  return $("#pousse-reglages").classList.contains("ouvert") ? "#/settings" : "#/library";
+  if (!albumPane.hidden) return reglagesOuverts() ? "#/album/settings" : "#/album";
+  return reglagesOuverts() ? "#/settings" : "#/library";
 }
 
 function majUrl() {
@@ -2874,14 +3341,21 @@ function majUrl() {
 }
 
 /** Goes to address `h` (page load, Back/Forward). A reloaded pass or "Done!" returns to the
- *  method: fullscreen needs a click, and the mic is checked first; a reloaded export returns to the studio. */
+ *  room: fullscreen needs a click, and the mic is checked first; a reloaded export returns to the studio. */
 async function allerRoute(h, auChargement = false) {
-  const anciens = { seance: "who", casting: "cast", studio: "studio" }; // old addresses (#seance…)
+  if (etat.run || etat.capture?.tout) {
+    if (etat.capture) arreter();
+    history.replaceState(null, "", routeCourante());
+    return;
+  }
+  if (/^#(?:studio$|\/v\/[^/]+\/(?:studio(?:\/settings)?|export|lines|characters)$)/.test(h)) {
+    h = h.endsWith("/settings") ? "#/settings" : "#/library";
+    history.replaceState(null, "", h);
+  }
+  const anciens = { seance: "who", casting: "cast" }; // old addresses (#seance…)
   const m = h.match(/^#\/v\/([^/]+)\/(.+)$/);
   const id = m && decodeURIComponent(m[1]);
   let s = m ? m[2] : anciens[h.slice(1)] && etat.projet ? anciens[h.slice(1)] : null;
-  const reglagesStudio = s === "studio/settings"; // Settings open in the studio
-  if (reglagesStudio) s = "studio";
   if (m && id !== (etat.projet && etat.bibliotheque?.ouvert)) {
     // a different video from the one open on the server: open it, then the page reloads on the same address
     let essai = null;
@@ -2903,28 +3377,34 @@ async function allerRoute(h, auChargement = false) {
         || (d.id === "dlg-videos" && h === "#/new") || (d.id === "dlg-prep" && h.startsWith("#/prep/"));
       if (!garder) d.close();
     }
-    if (h !== "#/settings" && !reglagesStudio && reglagesOuverts()) basculerReglages(false, false);
+    const album = h.match(/^#\/album(\/settings)?(?:\?(.*))?$/);
+    const settings = h === "#/settings" || !!album?.[1];
+    if (!settings && reglagesOuverts()) basculerReglages(false, false);
     if (s) {
       if (pas && etat.passe && !auChargement) { if (etat.passe !== +pas[1]) entrerPasse(+pas[1]); }
       else if (s === "done" && etat.passe && $("#dlg-revue").open) {}
       else {
-        const ecran = ROUTE_ECRAN[s] || (s === "export" ? "studio" : "methode");
+        const ecran = ROUTE_ECRAN[s] || "salle";
         if (etat.passe) quitterPasse(ecran);
-        if (ecran === "casting") { distribuerSiLibres(); afficher(etat.equipe.length ? "casting" : "salle"); }
+        if (ecran === "casting" && (!etat.equipe.length || !microActif())) afficher("salle");
+        else if (ecran === "casting") allerCasting();
         else afficher(ecran);
-        if (reglagesStudio && ecran === "studio") basculerReglages(true);
       }
     } else if (h.startsWith("#/welcome/")) {
       if (etat.passe) quitterPasse("accueil");
       const n = Math.min(5, Math.max(1, +h.split("/")[2] || 1));
       if (n === 5 && etat.prepSuivie == null) etat.prepSuivie = etat.preps.at(-1)?.id ?? null;
       afficher("bienvenue");
-      allerEtapeBv(n === 5 && etat.prepSuivie == null ? 4 : n);
+      allerEtapeBv(n === 1 || (n === 5 && etat.prepSuivie != null) ? n : 4);
     } else {
       if (etat.passe) quitterPasse("accueil");
+      afficherCollection(!!album, album?.[2]);
       afficher("accueil");
-      if (h === "#/settings") basculerReglages(true);
-      else if (h === "#/new" && !$("#dlg-videos").open) $("#dlg-videos").showModal();
+      if (settings && !reglagesOuverts()) basculerReglages(true);
+      else if (h === "#/new" && !$("#dlg-videos").open) {
+        $("#dlg-videos").showModal();
+        if (new URLSearchParams(location.search).has("custom")) $("#dlg-videos .custom-scene").open = true;
+      }
       else if (h.startsWith("#/prep/")) {
         const p = etat.preps.find((x) => String(x.id) === decodeURIComponent(h.slice(7)));
         if (p) ouvrirPrep(p.id);
@@ -2932,12 +3412,8 @@ async function allerRoute(h, auChargement = false) {
     }
   } finally {
     route.applique = false;
-    history.replaceState(null, "", routeCourante()); // the real address (a reloaded pass becomes the method)
+    history.replaceState(null, "", routeCourante()); // the real address (a reloaded pass returns to the room)
   }
-  // "Save" clicked on Lines or Characters: we land here in the same tab, save then export (only once)
-  let exporterApres = null;
-  try { exporterApres = sessionStorage.getItem("doublage-exporter-apres"); sessionStorage.removeItem("doublage-exporter-apres"); } catch (_) {}
-  if (exporterApres && etat.projet && s === "studio") sauverEtExporter();
 }
 window.addEventListener("popstate", () => allerRoute(location.hash));
 
@@ -2947,20 +3423,65 @@ charger().catch((e) => {
 });
 
 // ------------------------------------------------------------------ rounded picture corners
-// object-fit: contain leaves black bars: the video gets the exact size of its picture,
-// centred in .ecran, so the rounding falls on the picture's real edges (studio and passes).
+// Keep the full active picture, including captions. Ignore a black edge only
+// when multiple frames agree on the size of the two opposite bars.
+let bords = { x: 0, y: 0 };
+function mesurerBords(video) {
+  const w = 240, h = 160;
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const g = canvas.getContext("2d", { willReadFrequently: true });
+  let precedent, essais = 0, dernier = -1;
+  function verifier() {
+    if (video.readyState < 2 || Math.abs(video.currentTime - dernier) < .24 || essais >= 14) return;
+    dernier = video.currentTime;
+    essais++;
+    g.drawImage(video, 0, 0, w, h);
+    const pixels = g.getImageData(0, 0, w, h).data;
+    const bord = (taille, longueur, vertical, sens) => {
+      for (let i = 0; i < taille * .29; i++) {
+        const pos = sens ? taille - 1 - i : i;
+        let clairs = 0;
+        for (let j = 0; j < longueur; j++) {
+          const k = (vertical ? j * w + pos : pos * w + j) * 4;
+          if (Math.max(pixels[k], pixels[k + 1], pixels[k + 2]) > 21 && ++clairs > longueur * .025) return i;
+        }
+      }
+      return -1;
+    };
+    const paire = (a, b, taille) => a < 0 || b < 0 || Math.abs(a - b) > 3 ? null
+      : Math.min(a, b) < 3 ? 0 : (Math.min(a, b) + .5) / taille;
+    const x = paire(bord(w, h, true, false), bord(w, h, true, true), w);
+    const y = paire(bord(h, w, false, false), bord(h, w, false, true), h);
+    if (x == null || y == null) return;
+    if (precedent && Math.abs(precedent.x - x) < .009 && Math.abs(precedent.y - y) < .013) {
+      bords = { x: Math.min(x, precedent.x), y: Math.min(y, precedent.y) };
+      ajusterVideo();
+      video.removeEventListener("timeupdate", verifier);
+    }
+    precedent = { x, y };
+  }
+  video.addEventListener("timeupdate", verifier);
+  video.addEventListener("loadeddata", verifier, { once: true });
+}
+
 function ajusterVideo() {
-  const v = $("#video"), cadre = v && v.parentElement;
-  if (!v || !cadre || !v.videoWidth) return;
-  const cw = cadre.clientWidth, ch = cadre.clientHeight, r = v.videoWidth / v.videoHeight;
-  const w = Math.min(cw, ch * r), h = w / r;
-  Object.assign(v.style, { width: `${w}px`, height: `${h}px`, left: `${(cw - w) / 2}px`, top: `${(ch - h) / 2}px` });
+  const v = $("#video"), cadre = v.parentElement;
+  if (!v.videoWidth || !cadre.clientHeight) return;
+  const cw = cadre.clientWidth, ch = cadre.clientHeight;
+  const r = v.videoWidth / v.videoHeight;
+  const { x, y } = bords;
+  const marge = etat.passe ? 6 : 0;
+  const w = Math.min((cw - marge * 2) / (1 - 2 * x), (ch - marge * 2) * r / (1 - 2 * y));
+  const h = w / r;
+  const rayon = Math.min(28, Math.round(Math.min(w, h) * .065));
+  Object.assign(v.style, { width: w + "px", height: h + "px", left: (cw - w) / 2 + "px", top: (ch - h) / 2 + "px",
+    clipPath: `inset(${100 * y}% ${100 * x}% round ${rayon}px)` });
   v.classList.add("ajustee");
 }
-if ($("#video")) {
-  $("#video").addEventListener("loadedmetadata", ajusterVideo);
-  new ResizeObserver(ajusterVideo).observe($("#video").parentElement);
-}
+mesurerBords($("#video"));
+$("#video").addEventListener("loadedmetadata", ajusterVideo);
+new ResizeObserver(ajusterVideo).observe($("#video").parentElement);
 
 // ------------------------------------------------------------------ video size (studio)
 // The video takes the --taille-video share (25–75 %) of the height it shares with the band; the band keeps at

@@ -368,8 +368,6 @@ body.tire-video, body.tire-video * { cursor: row-resize !important; user-select:
 .dlg-tete p { margin-top: 6px; color: var(--texte2); font-size: 15px; }
 .dlg-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dlg-actions .gauche { margin-right: auto; }
-/* microphone before fullscreen: steps to follow when it is blocked */
-.dm-etapes { margin: 0; padding: 16px 20px 16px 40px; border: 1px solid var(--filet); border-radius: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 15px; line-height: 1.5; }
 .aide { color: var(--texte2); font-size: 14px; line-height: 1.5; }
 .journal { margin: 0; max-height: 200px; overflow: auto; padding: 14px 16px; border-radius: 18px; background: var(--papier);
   font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }

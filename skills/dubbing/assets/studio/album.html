@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Album · Home Dubbing Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="ecrans.css">
+  <link rel="stylesheet" href="album.css">
+<link rel="stylesheet" href="air.css">
+</head>
+<body>
+  <header class="entete nav-album">
+    <a class="retour logo-air" href="/#/library" aria-label="Backstage home"><svg viewBox="0 0 34 32" width="32" height="32" aria-hidden="true"><path d="M5 13v7m6-12v17m6-22v26m6-21v16m6-12v7" transform="translate(3 0) skewX(-11)" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/></svg>Backstage</a>
+    <nav class="library-switch" aria-label="Collection">
+      <a class="onglet-air to-library" href="/#/library">Library</a>
+      <a class="onglet-air" href="/album.html" aria-current="page">Album</a>
+    </nav>
+    <a class="onglet-air to-settings" href="/#/album/settings">Settings</a>
+    <button type="button" class="site-search" aria-haspopup="dialog" aria-label="Search videos, voices and recordings"></button>
+    <a class="btn noir grand to-new" href="/#/new"><svg class="ico" aria-hidden="true"><use href="icones.svg#plus"/></svg>New video</a>
+  </header>
+  <main class="contenu-large">
+    <div class="ligne-titre">
+      <h1 class="titre-ecran" id="titre-album">Album</h1>
+      <p class="chapo" id="compte" role="status">Loading recordings…</p>
+    </div>
+    <section id="album-vide" class="premiere-scene" hidden aria-labelledby="titre-album-vide">
+      <div class="pile-air" aria-hidden="true"><svg class="ico"><use href="icones.svg#micro"/></svg></div>
+      <h2 id="titre-album-vide">Record your first dub</h2>
+      <p>Choose a scene and give the characters your voices. Your recording will appear here automatically.</p>
+      <a id="album-ajouter" class="btn noir geant" href="/#/new"><svg class="ico" aria-hidden="true"><use href="icones.svg#plus"/></svg>New video</a>
+    </section>
+    <div id="album" hidden>
+      <section aria-labelledby="titre-film">
+        <video id="film" playsinline controls preload="metadata"></video>
+        <div class="outils">
+          <div class="info">
+            <h2 class="titre-carte" id="titre-film"></h2>
+            <p class="aide" id="details"></p>
+          </div>
+          <div class="vues" role="group" aria-label="Video version">
+            <button type="button" data-vue="together">Together</button>
+            <button type="button" data-vue="film">Film</button>
+            <button type="button" data-vue="people">Group</button>
+          </div>
+          <div class="record-actions">
+            <a id="telecharger" class="btn noir" download>Download MP4</a>
+            <button type="button" id="delete-record" class="btn" aria-label="Delete recording" title="Delete recording" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="icones.svg#supprimer"/></svg></button>
+          </div>
+        </div>
+        <div class="credits">
+          <span id="voix-label">Voices</span>
+          <div id="voix" role="group" aria-label="Edit a speaker’s name"></div>
+          <button type="button" id="modifier-voix" aria-haspopup="dialog">Edit names</button>
+        </div>
+        <p id="erreur" role="alert"></p>
+      </section>
+      <nav id="sessions" aria-label="Saved recordings"></nav>
+    </div>
+  </main>
+  <dialog class="dlg" id="dlg-voix" aria-labelledby="titre-voix">
+    <form class="dlg-corps" id="form-voix">
+      <h2 id="titre-voix" class="titre-carte">Who spoke?</h2>
+      <p class="aide">Click a name to edit it. Changes apply to this recording only.</p>
+      <div id="noms-voix"></div>
+      <button type="button" id="ajouter-voix" class="btn plat">+ Add a name</button>
+      <p role="alert" id="erreur-voix"></p>
+      <div class="dlg-actions">
+        <button type="button" id="annuler-voix" class="btn plat">Cancel</button>
+        <button class="btn noir" id="sauver-voix">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="dlg" id="dlg-record" aria-labelledby="titre-delete">
+    <div class="dlg-corps">
+      <h2 class="titre-carte" id="titre-delete">Delete this recording?</h2>
+      <p id="which-record"></p>
+      <p class="aide">This removes all versions of this recording from the album. Your source video and original takes stay on this computer.</p>
+      <p role="alert" id="erreur-record"></p>
+      <div class="dlg-actions">
+        <button class="btn" id="cancel-record">Cancel</button>
+        <button class="btn noir" id="confirm-record">Delete recording</button>
+      </div>
+    </div>
+  </dialog>
+  <div id="record-undo" role="status" hidden><span>Recording deleted</span><button id="undo-record">Undo</button></div>
+<script src="album.js"></script>
+  <script src="navigation.js"></script>
+</body>
+</html>

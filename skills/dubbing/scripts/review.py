@@ -26,8 +26,11 @@ Plan (plan-draft.json is a valid one, to correct):
   {"characters": [{"id": "p1", "name": "Man on the train"},
                   {"id": "song", "name": "Song (do not dub)", "dub": false}],
    "lines": [{"start": 6.53, "end": 9.65, "speaker": "p1", "text": "Corrected text."},
-             {"start": 12.0, "end": 14.5, "speaker": "p1", "text": "Missed sentence.", "align": true}],
-   "drop": [[20.1, 21.0]]}
+             {"start": 12.0, "end": 14.5, "speaker": "p1", "text": "Missed sentence.", "align": true},
+             {"start": 15.0, "end": 16.2, "speaker": "p1", "new_sound": "(laughs)"}],
+   "drop": [[20.1, 21.0]], "silence": [[30.0, 30.4]]}
+
+Every voice must have a line: apply lists each "uncovered voice" left ("silence" = checked, nobody speaks there).
 """
 from __future__ import annotations
 
@@ -55,6 +58,10 @@ SANS_MOTS = 0.8          # seconds of voice with no line at all
 FENETRE, PAS = 10.0, 5.0  # second transcription: 10 s windows every 5 s, so each passage is heard twice
 IMAGES = (0.1, 0.37, 0.63, 0.9)  # moments of the phrase shown on the contact sheets
 GRIS = "#9aa0a6"         # colour of a character nobody dubs
+# voice with no line, checked on the final lines (finer than SANS_MOTS)
+COUVERT_PAS = 0.05       # seconds
+COUVERT_PLANCHER_DB, COUVERT_ECART_DB = -45.0, 26.0  # absolute floor, and gap below the loud voice (p95)
+COUVERT_MARGE = 0.15     # seconds around each line
 
 
 def lire_projet(projet: Path) -> tuple[Path, str, dict]:
@@ -350,6 +357,26 @@ def caler(voix: Path, nouvelles: list[dict]) -> None:
         prepare.log(f"aligned {mots[0]['s']:.2f}-{mots[-1]['e']:.2f}, score {s['score']:.2f}: {s['n']['text']}")
 
 
+def voix_a_decouvert(projet: Path, repliques: list[dict], silences: list[list[float]]) -> list[tuple[float, float, float]]:
+    """Every moment of the voice track that is loud with no line in front of it: (start, end, dB)."""
+    x, sr = sf.read(str(projet / "media" / "voix.wav"), dtype="float32", always_2d=True)
+    pas = int(COUVERT_PAS * sr)
+    t = x.mean(1)[: len(x) // pas * pas].reshape(-1, pas)
+    db = 20 * np.log10(np.sqrt((t ** 2).mean(1)) + 1e-6)
+    seuil = max(COUVERT_PLANCHER_DB, float(np.percentile(db, 95)) - COUVERT_ECART_DB) if len(db) else 0.0
+    couvert = [(r["start"] - COUVERT_MARGE, r["end"] + COUVERT_MARGE) for r in repliques] + [tuple(s) for s in silences]
+    trous: list[list[float]] = []
+    for i in np.flatnonzero(db > seuil):
+        a = i * COUVERT_PAS
+        if any(d <= a <= f for d, f in couvert):
+            continue
+        if trous and a - trous[-1][1] < 0.35:
+            trous[-1][1:] = [a + COUVERT_PAS, max(trous[-1][2], float(db[i]))]
+        else:
+            trous.append([a, a + COUVERT_PAS, float(db[i])])
+    return [(a, b, v) for a, b, v in trous if b - a >= 0.195]
+
+
 def appliquer(projet: Path, plan: dict, a_blanc: bool) -> None:
     fichier, texte, data = lire_projet(projet)
     erreurs: list[str] = []
@@ -376,14 +403,19 @@ def appliquer(projet: Path, plan: dict, a_blanc: bool) -> None:
             erreurs.append(f"{ou}: speaker {l.get('speaker')!r} is not in \"characters\"")
         if l["end"] <= l["start"]:
             erreurs.append(f"{ou}: the end is before the start")
-        siens = [q for q in mots if dans(q, l["start"], l["end"]) and (
-            l.get("align") or (l.get("sounds") in (True, "only") if q["m"].get("bruit") else l.get("sounds") != "only"))]
+        nouveau = str(l.get("new_sound") or "").strip()  # a sound the automatic pass missed
+        veut_sons = l.get("align") or nouveau or l.get("sounds") in (True, "only")
+        veut_mots = l.get("align") or not (nouveau or l.get("sounds") == "only")
+        siens = [q for q in mots if dans(q, l["start"], l["end"]) and (veut_sons if q["m"].get("bruit") else veut_mots)]
         if any(q["pris"] is not None for q in siens):
             erreurs.append(f"{ou}: shares words with another line")
         for q in siens:
             q["pris"] = l
         n = {**l, "words": [dict(q["m"]) for q in siens]}
-        if l.get("align"):
+        if nouveau:  # it fills the given window
+            n["words"] = [{"w": " " + nouveau, "s": l["start"], "e": l["end"], "a": 1, "p": 1, "seg": -1, "bruit": True}]
+            n["align"] = False
+        elif l.get("align"):
             if not en_mots(l.get("text", "")):
                 erreurs.append(f"{ou}: an \"align\" line needs a text")
         elif not siens:
@@ -490,6 +522,11 @@ def appliquer(projet: Path, plan: dict, a_blanc: bool) -> None:
             print(f"replaced by the aligned text in {n['start']}-{n['end']}: {' '.join(dessous)}")
     for a in avis:
         print(f"check: {a}")
+    trous = voix_a_decouvert(projet, repliques, plan.get("silence", []))
+    for a, b, v in trous:
+        print(f"uncovered voice {a:.2f}-{b:.2f} ({v:.0f} dB): add its line, a \"new_sound\", or a \"silence\" range")
+    if not trous:
+        print("every voice has a line")
     if a_blanc:
         return prepare.log("dry run, nothing written")
 
@@ -499,6 +536,8 @@ def appliquer(projet: Path, plan: dict, a_blanc: bool) -> None:
     if data.get("reglages", {}).get("persoActif") in set(anciens) - set(persos):
         neuve["reglages"] = {k: v for k, v in data["reglages"].items() if k != "persoActif"}
     sauvegarde = projet / f"projet.json.bak-{time.strftime('%Y%m%d-%H%M%S')}"
+    while sauvegarde.exists():  # two plans applied within the same second
+        sauvegarde = sauvegarde.with_name(sauvegarde.name + "b")
     with sauvegarde.open("x", encoding="utf-8") as f:
         f.write(texte)
     tmp = projet / "projet.json.review.tmp"

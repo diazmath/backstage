@@ -37,6 +37,8 @@ import soundfile as sf
 SR = 44100
 MORCEAU = 2 * 1024 * 1024  # max size of a partial response (see _fichier)
 APP = Path(__file__).resolve().parent.parent / "assets" / "studio"
+
+
 VERROU = threading.Lock()
 PREPARE = Path(__file__).resolve().parent / "prepare.py"
 # dubbers' names are reused from one video to the next, so they live outside the projects
@@ -129,7 +131,23 @@ def moment_photo(d: dict) -> float:
     return round((r["start"] + r["end"]) / 2, 2)
 
 
-def lister_projets(racine: Path) -> list[dict]:
+def prises_retenues(lignes, prises):
+    """Keep the editor's choice for each line, falling back to its first take."""
+    ids = {r["id"] for r in lignes}
+    choix = {}
+    for prise in prises:
+        rid = prise["replique"]
+        if rid in ids and (prise.get("choisie") or rid not in choix):
+            choix[rid] = prise
+    return choix
+
+
+def interpretes(prises):
+    """Credit the recorded takes, even after the roles have been reassigned."""
+    return sorted({p["par"].strip() for p in prises if (p.get("par") or "").strip()}, key=str.casefold)
+
+
+def lister_projets(racine: Path, *, dialogue: bool = False) -> list[dict]:
     projets = []
     for f in racine.glob("*/projet.json"):
         if f.parent.name.startswith("."):  # .corbeille (bin) and hidden folders
@@ -139,9 +157,13 @@ def lister_projets(racine: Path) -> list[dict]:
         except (OSError, ValueError):
             continue
         modifie = f.stat().st_mtime
-        projets.append({"dossier": f.parent.name, "titre": d.get("titre") or f.parent.name,
+        lignes = d.get("repliques", [])
+        retenues = prises_retenues(lignes, d.get("prises", []))
+        projets.append({**({"dialogue": [r["text"] for r in lignes if r.get("text")]} if dialogue else {}),
+                        "dossier": f.parent.name, "titre": d.get("titre") or f.parent.name,
                         "duree": d.get("duree"), "repliques": len(d.get("repliques", [])),
-                        "doublees": len({p["replique"] for p in d.get("prises", [])}),
+                        "doublees": len(retenues), "interpretes": interpretes(retenues.values()),
+                        "roles": len({r["perso"] for r in lignes}),
                         "equipe": sorted({p["doubleur"] for p in d.get("personnages", []) if p.get("doubleur")}),
                         "personnages": len(d.get("personnages", [])),
                         "photo": moment_photo(d),
@@ -480,76 +502,211 @@ class Projet:
 
     # ------------------------------------------------------------ export
     def exporter(self, voix_originales: bool = False, auto_niveau: bool = True,
-                 volume_fond: float = 1.0, volume_voix: float = 1.0) -> dict:
+                 volume_fond: float = 1.0, volume_voix: float = 1.0,
+                 *, session=None) -> dict:
         data = self.lire()
+        media = self.dir / "media"
+        nom = re.sub(r"[^\w-]+", "-", data.get("titre", "dub")).strip("-")[:40] or "dub"
+        stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+        base = f"{nom}-dub-{stamp}"
+        exports = self.dir / "exports"
+        # Stage a whole edition together. The album only lists it when the film is in place.
+        with tempfile.TemporaryDirectory(dir=exports) as tmp:
+            stage = Path(tmp)
+            wav = stage / f"{base}.wav"
+            mp4 = wav.with_suffix(".mp4")
+            nouvelles = []
+            if session:
+                micro, camera, opts = session
+                if data.get("revision") != opts.get("revision"):
+                    raise ValueError("The script changed during recording. Reload the scene.")
+                nouvelles = self.decouper_session(stage, data, micro, opts["debut"], stamp)
+            prises = nouvelles if session else data["prises"]
+            sortie, retenues = self.mixer(data, prises, stage, voix_originales,
+                                          auto_niveau, volume_fond, volume_voix)
+            sf.write(str(wav), sortie, SR)
+            ffmpeg("-i", str(media / "video.mp4"), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
+                   "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+                   "-movflags", "+faststart", str(mp4))
+            if session and camera:
+                # The group view keeps laughter between lines and has no film sound.
+                try:
+                    filmer_groupe(mp4, camera, stage / "micro.wav", opts, len(sortie) / SR)
+                except (OSError, ValueError, subprocess.SubprocessError) as err:
+                    raise ErreurCamera("Camera video unreadable. Save the dubbed film without the camera.") from err
+
+            equipe = interpretes(retenues)
+            mp4.with_suffix(".json").write_text(json.dumps({"titre": data.get("titre"), "equipe": equipe}),
+                                                encoding="utf-8")
+            if nouvelles:
+                with VERROU:
+                    actuel = self.lire()
+                    if actuel["repliques"] != data["repliques"] or actuel.get("revision") != data.get("revision"):
+                        raise ValueError("The script changed during export. Reload the scene.")
+                    lignes = {p["replique"] for p in nouvelles}
+                    for p in actuel["prises"]:
+                        if p["replique"] in lignes:
+                            p["choisie"] = False
+                    for p in nouvelles:
+                        (stage / p["fichier"]).replace(self.dir / p["fichier"])
+                    actuel["prises"].extend(nouvelles)
+                    self.ecrire(actuel)
+            for fichier in stage.glob(base + ".*"):
+                if fichier != mp4:
+                    fichier.replace(exports / fichier.name)
+            mp4.replace(exports / mp4.name)
+        return {"video": f"exports/{mp4.name}", "audio": f"exports/{wav.name}",
+                "repliques_doublees": len(retenues), "repliques": len(data["repliques"]),
+                "chemin": str(exports / mp4.name)}
+
+    def decouper_session(self, stage, data, micro, debut, session):
+        """Resample once, then cut on exact sample boundaries. Never gate quiet syllables."""
+        cible = stage / "micro.wav"
+        ffmpeg("-f", "wav", "-i", str(micro), "-ac", "1", "-ar", str(SR), str(cible))
+        pcm, _ = sf.read(str(cible), dtype="float32")
+        origine = round(debut * SR)
+        noms = {p["id"]: p.get("doubleur", "") for p in data["personnages"]}
+        (stage / "prises").mkdir()
+        prises = []
+        for r in data["repliques"]:
+            a, b = fenetre(r)
+            i = max(0, round(a * SR) - origine)
+            j = min(len(pcm), round(b * SR) - origine)
+            if j <= i or origine + j <= round(r["start"] * SR):
+                continue  # stopped before this line
+            pid = f"{session}-{len(prises)}"
+            chemin = f"prises/{pid}.wav"
+            sf.write(str(stage / chemin), pcm[i:j], SR)
+            prises.append({"id": pid, "session": session, "replique": r["id"], "perso": r["perso"],
+                           "par": noms.get(r["perso"], ""), "debut": (origine + i) / SR,
+                           "t0": r["start"], "t1": r["end"], "duree": (j - i) / SR,
+                           "fichier": chemin, "choisie": True})
+        if not prises:
+            raise ValueError("No line reached the microphone.")
+        return prises
+
+    def mixer(self, data, prises, stage, voix_originales, auto_niveau, volume_fond, volume_voix):
         media = self.dir / "media"
         fond, _ = sf.read(str(media / "fond.wav"), dtype="float32", always_2d=True)
         voix, _ = sf.read(str(media / "voix.wav"), dtype="float32", always_2d=True)
         n = len(fond)
         sortie = fond[:, :2] * volume_fond
-        masque = np.ones(n, dtype="float32")  # 1 = keep the original voice
-        doublees = 0
+        masque = np.ones(n, dtype="float32")
+        groupe = np.zeros(n, dtype="float32")
+        choisies = prises_retenues(data["repliques"], prises)
+        retenues = []
 
-        prises = {}
-        for p in data["prises"]:
-            if p.get("choisie") or p["replique"] not in prises:
-                prises[p["replique"]] = p
-
+        # Two overlapping slices of the same mic contain the same samples. Merge
+        # their windows before levelling or fading, including after a studio edit.
+        par_session = {}
         for r in data["repliques"]:
-            p = prises.get(r["id"])
+            p = choisies.get(r["id"])
             if not p:
                 continue
-            doublees += 1
-            a, b = r["start"] - 0.35, r["end"] + 0.6  # useful window around the line
-            fade = int(0.04 * SR)
-            ia, ib = max(0, int(a * SR)), min(n, int(b * SR))
-            m = np.zeros(max(0, ib - ia), dtype="float32")
-            k = min(fade, len(m) // 2)
-            if k:  # fade to cut the original voice without a click
-                m[:k] = np.linspace(1, 0, k)
-                m[-k:] = np.linspace(0, 1, k)
-            masque[ia:ib] = np.minimum(masque[ia:ib], m)
-
-            take, _ = sf.read(str(self.dir / p["fichier"]), dtype="float32")
-            if take.ndim > 1:
-                take = take.mean(1)
-            # put sample 0 of the take at time p["debut"] of the video
-            pos = int(round(p["debut"] * SR))
-            t0, t1 = max(ia, pos), min(ib, pos + len(take))
-            if t1 <= t0:
-                continue
-            bout = take[t0 - pos: t1 - pos].copy()
-            env = np.ones_like(bout)
-            k = min(fade, len(bout) // 2)  # take fade in / fade out
-            if k:
-                env[:k] = np.linspace(0, 1, k)
-                env[-k:] = np.linspace(1, 0, k)
-            bout *= env
-            if auto_niveau:
-                ra, rb = int(r["start"] * SR), int(r["end"] * SR)
-                ref = np.sqrt(np.mean(voix[ra:rb] ** 2) + 1e-12)
-                act = np.sqrt(np.mean(bout ** 2) + 1e-12)
-                bout *= float(np.clip(ref / act, 0.25, 8.0))
-            sortie[t0:t1] += (bout * volume_voix)[:, None]
-
+            a, b = fenetre(r)
+            pos = round(p["debut"] * SR)
+            debut = max(0, round(a * SR), pos)
+            fin = min(n, round(b * SR), pos + round(p["duree"] * SR))
+            if fin > debut:
+                retenues.append(p)
+                par_session.setdefault(p.get("session") or p["id"], []).append((debut, fin, pos, p, r))
+        for tranches in par_session.values():
+            tranches.sort(key=lambda t: t[0])
+            blocs = []
+            for debut, fin, pos, p, r in tranches:
+                if not blocs or debut > blocs[-1][1]:
+                    blocs.append([debut, fin, []])
+                blocs[-1][1] = max(blocs[-1][1], fin)
+                blocs[-1][2].append((debut, fin, pos, p, r))
+            for a, b, morceaux in blocs:
+                bout = np.zeros(b - a, dtype="float32")
+                for debut, fin, pos, p, r in morceaux:
+                    chemin = stage / p["fichier"]
+                    if not chemin.exists():
+                        chemin = self.dir / p["fichier"]
+                    take, _ = sf.read(str(chemin), dtype="float32", always_2d=True)
+                    extrait = take[debut - pos:fin - pos].mean(axis=1)
+                    bout[debut - a:debut - a + len(extrait)] = extrait
+                ra = max(a, round(min(m[-1]["start"] for m in morceaux) * SR))
+                rb = min(b, round(max(m[-1]["end"] for m in morceaux) * SR))
+                if auto_niveau and rb > ra:
+                    ref = np.sqrt(np.mean(voix[ra:rb] ** 2))
+                    act = np.sqrt(np.mean(bout[ra - a:rb - a] ** 2))
+                    if ref > 0.001 and act > 0.001:
+                        # A whisper or a missing original must not bury the group's take.
+                        bout *= float(np.clip(ref / act, 10 ** (-3 / 20), 8.0))
+                # Fade only at the outside edges, never through an interior word.
+                env = np.ones_like(bout)
+                k = min(round(0.04 * SR), len(bout) // 2)
+                entree, fin = min(k, ra - a), min(k, b - rb)
+                if entree:
+                    env[:entree] = np.linspace(0, 1, entree)
+                if fin:
+                    env[-fin:] = np.linspace(1, 0, fin)
+                masque[a:b] = np.minimum(masque[a:b], 1 - env)
+                groupe[a:b] += bout * env
+        sortie += (groupe * volume_voix)[:, None]
         if voix_originales:
             sortie += voix[:n, :2] * masque[:, None] * volume_voix
+        return limiter(sortie), retenues
 
-        crete = float(np.abs(sortie).max())
-        if crete > 0.98:  # soft limiter rather than clipping
-            sortie = np.tanh(sortie / crete * 1.2) / np.tanh(1.2) * 0.98
 
-        nom = re.sub(r"[^\w-]+", "-", data.get("titre", "dub")).strip("-")[:40] or "dub"
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        wav = self.dir / "exports" / f"{nom}-dub-{stamp}.wav"
-        mp4 = wav.with_suffix(".mp4")
-        sf.write(str(wav), sortie, SR)
-        ffmpeg("-i", str(media / "video.mp4"), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
-               "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
-               "-movflags", "+faststart", str(mp4))
-        return {"video": f"exports/{mp4.name}", "audio": f"exports/{wav.name}",
-                "repliques_doublees": doublees, "repliques": len(data["repliques"]),
-                "chemin": str(mp4)}
+def fenetre(r):
+    # Same time window as the editor. Include the last word even in older scripts.
+    fin = max([r["end"], *(m["e"] for m in r.get("words", []))])
+    return r["start"] - 0.35, fin + 1.0
+
+
+def limiter(signal):
+    crete = float(np.abs(signal).max())
+    if crete > 0.98:
+        return np.tanh(signal / crete * 1.2) / np.tanh(1.2) * 0.98
+    return signal
+
+
+class ErreurCamera(Exception):
+    pass
+
+
+def filmer_groupe(film, camera, voix, opts, duree):
+    """Align the silent webcam stream to the film. Use exactly one audio track per view."""
+    groupe = film.with_suffix(".people.mp4")
+    ensemble = film.with_suffix(".together.mp4")
+    debut = opts["camera"]
+    origine = round(opts["debut"] * SR)
+    son = (f"atrim=start_sample={max(0, -origine)},asetpts=PTS-STARTPTS,"
+           f"adelay={max(0, origine)}S,apad=whole_len={round(duree * SR)}")
+    enc = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p")
+    filtre = (f"setpts=PTS-STARTPTS,trim=start={max(0, -debut)},setpts=PTS-STARTPTS,"
+              f"fps=30,tpad=start_duration={max(0, debut)}:start_mode=clone:stop_mode=clone:stop_duration={duree},trim=duration={duree},"
+              "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1")
+    ffmpeg("-protocol_whitelist", "file", "-format_whitelist", "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",
+           "-i", str(camera), "-i", str(voix), "-vf", filtre, "-af", son, "-map", "0:v:0", "-map", "1:a:0",
+           *enc, "-c:a", "aac", "-b:a", "128k", "-t", str(duree), "-movflags", "+faststart", str(groupe))
+
+    def dimensions(path):
+        size = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                                        "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)])
+        return map(int, size.decode().strip().split(",")[:2])
+
+    w, h = dimensions(film)
+    cw, ch = dimensions(groupe)
+    facteur = min(w * 0.28 / cw, h * 0.35 / ch)
+    largeur, hauteur = (max(2, 2 * round(x * facteur / 2)) for x in (cw, ch))
+    rayon = max(1, round(min(largeur, hauteur) * 0.13))
+    marge = max(2, 2 * round(min(w, h) * 0.016))
+    # A reusable antialiased alpha mask avoids evaluating a pixel expression on every frame.
+    y, x = np.ogrid[:hauteur, :largeur]
+    dx = np.maximum(0, np.abs(x + .5 - largeur / 2) - largeur / 2 + rayon)
+    dy = np.maximum(0, np.abs(y + .5 - hauteur / 2) - hauteur / 2 + rayon)
+    alpha = np.clip((rayon + .5 - np.hypot(dx, dy)) * 255, 0, 255).astype("uint8")
+    masque = film.parent / "mask.pgm"
+    masque.write_bytes(f"P5\n{largeur} {hauteur}\n255\n".encode() + alpha.tobytes())
+    filtre = (f"[1:v]scale={largeur}:{hauteur},format=yuva420p[room];"
+              "[room][2:v]alphamerge[pip];"
+              f"[0:v][pip]overlay=W-w-{marge}:{marge}[v]")
+    ffmpeg("-i", str(film), "-i", str(groupe), "-i", str(masque), "-filter_complex", filtre,
+           "-map", "[v]", "-map", "0:a:0", *enc, "-c:a", "copy", "-movflags", "+faststart", str(ensemble))
 
 
 class Studio:
@@ -572,6 +729,110 @@ class Studio:
         if cible.parent != self.racine.resolve() or not (cible / "projet.json").exists():
             raise ValueError(f"video not found: {dossier}")
         return cible
+
+    def album_file(self, dossier, nom):
+        exports = self._enfant(self.racine, dossier) / "exports"
+        fichier = exports / self._nom_sur(nom)
+        if (exports.is_symlink() or fichier.is_symlink() or fichier.suffix != ".mp4"
+                or not fichier.is_file() or fichier.resolve().parent != exports.resolve()):
+            raise LookupError(nom)
+        return fichier
+
+    def nommer_interpretes(self, dossier, nom, noms):
+        """Only change the local credits shared by all views of this recording."""
+        if not isinstance(noms, list) or not all(isinstance(n, str) and len(n.strip()) <= 40 for n in noms):
+            raise ValueError("Invalid names")
+        equipe = list(dict.fromkeys(n.strip() for n in noms if n.strip()))
+        with VERROU:
+            film = self.album_file(dossier, nom)
+            meta = film.with_suffix(".json")
+            if film.stem.endswith((".people", ".together")) or meta.is_symlink():
+                raise LookupError(nom)
+            infos = json.loads(meta.read_text(encoding="utf-8")) if meta.exists() else {}
+            if not isinstance(infos, dict):
+                raise ValueError("Invalid recording metadata")
+            infos["equipe"] = equipe
+            with tempfile.TemporaryDirectory(dir=film.parent) as tmp:
+                sortie = Path(tmp) / meta.name
+                sortie.write_text(json.dumps(infos, ensure_ascii=False), encoding="utf-8")
+                sortie.replace(meta)
+        return equipe
+
+    def deplacer_enregistrement(self, dossier, nom, restaurer=None):
+        """Move only the selected album edition. Source media and project takes stay intact."""
+        if not isinstance(dossier, str) or not isinstance(nom, str):
+            raise ValueError("Invalid recording")
+        film = Path(self._nom_sur(nom))
+        if film.suffix != ".mp4" or film.stem.endswith((".people", ".together")):
+            raise LookupError(nom)
+        if restaurer is not None and (not isinstance(restaurer, str) or not re.fullmatch("[0-9a-f]{32}", restaurer)):
+            raise ValueError("Invalid undo reference")
+        with VERROU:
+            exports = self._enfant(self.racine, dossier) / "exports"
+            bin_dir = exports / ".removed"
+            token = restaurer or uuid.uuid4().hex
+            entry = bin_dir / token
+            if exports.is_symlink() or bin_dir.is_symlink() or entry.is_symlink():
+                raise LookupError(nom)
+            source, target = (entry, exports) if restaurer else (exports, entry)
+            if not (source / film).is_file():
+                raise LookupError(nom)
+            files = [film.with_suffix(ext) for ext in (".mp4", ".people.mp4", ".together.mp4", ".json", ".wav")]
+            for f in files:
+                if (source / f).is_symlink() or (target / f).is_symlink():
+                    raise LookupError(nom)
+                if (target / f).exists():
+                    raise FileExistsError(f.name)
+            if not restaurer:
+                entry.mkdir(parents=True)
+            moved = []
+            try:
+                # The film is the album index. Remove it first and restore it last.
+                for f in (reversed(files) if restaurer else files):
+                    if (source / f).is_file():
+                        (source / f).rename(target / f)
+                        moved.append(f)
+            except OSError:
+                for f in reversed(moved):
+                    (target / f).rename(source / f)
+                raise
+            if restaurer:
+                entry.rmdir()
+            return {"token": token}
+
+    def album(self):
+        with VERROU:
+            return self._editions()
+
+    def _editions(self):
+        editions = []
+        for projet in lister_projets(self.racine):
+            dossier = projet["dossier"]
+            try:
+                exports = self._enfant(self.racine, dossier) / "exports"
+            except LookupError:
+                continue
+            if exports.is_symlink():
+                continue
+            for film in exports.glob("*.mp4"):
+                if film.stem.endswith((".people", ".together")) or film.is_symlink() or not film.is_file():
+                    continue
+                meta = film.with_suffix(".json")
+                try:
+                    infos = {} if meta.is_symlink() else json.loads(meta.read_text(encoding="utf-8"))
+                except (ValueError, OSError):
+                    infos = {}
+                vues = {}
+                for nom, suffixe in (("together", ".together.mp4"), ("film", ".mp4"), ("people", ".people.mp4")):
+                    try:
+                        vues[nom] = self.album_file(dossier, film.with_suffix(suffixe).name).name
+                    except LookupError:
+                        continue
+                if "film" in vues:
+                    editions.append({"dossier": dossier, "titre": infos.get("titre") or projet["titre"],
+                                     "equipe": infos.get("equipe", []), "date": film.stat().st_mtime,
+                                     "photo": projet["photo"], "vues": vues})
+        return sorted(editions, key=lambda x: -x["date"])
 
     # ------------------------------------------------------------ bin
     # Deleting a video destroys nothing: its folder moves to <root>/.corbeille/<folder>-<YYYYMMDD-HHMMSS>,
@@ -640,6 +901,12 @@ class Studio:
             vues.append({"nom": f.parent.name, "titre": titre or (m.group(1) if m else f.parent.name),
                          "supprime_le": quand})
         return sorted(vues, key=lambda v: -v["supprime_le"])
+
+
+def options_export(o):
+    return dict(voix_originales=bool(o.get("voix_originales", False)), auto_niveau=bool(o.get("auto_niveau", True)),
+                volume_fond=borne(o.get("volume_fond", 1.0), 0.0, 2.0, 1.0),
+                volume_voix=borne(o.get("volume_voix", 1.0), 0.0, 2.0, 1.0))
 
 
 def handler(studio: Studio):
@@ -718,6 +985,7 @@ def handler(studio: Studio):
                 return
             chemin = unquote(urlparse(self.path).path)
             projet = studio.projet
+
             if chemin == "/api/projet":
                 return self._json(projet.lire() if projet else {"aucun": True})
             if chemin == "/api/equipe":
@@ -725,7 +993,8 @@ def handler(studio: Studio):
             if chemin == "/api/reglages":
                 return self._json(lire_reglages())
             if chemin == "/api/projets":
-                return self._json({"projets": lister_projets(studio.racine),
+                dialogue = parse_qs(urlparse(self.path).query).get("dialogue") == ["1"]
+                return self._json({"projets": lister_projets(studio.racine, dialogue=dialogue),
                                    "ouvert": projet.dir.name if projet else None,
                                    "corbeille": len(studio.lister_corbeille())})
             if chemin == "/api/corbeille":
@@ -734,6 +1003,14 @@ def handler(studio: Studio):
                 return self._json(studio.preparation.statut())
             if chemin == "/api/preparations":
                 return self._json(studio.preparation.liste())
+            if chemin == "/api/album":
+                return self._json({"editions": studio.album()})
+            if chemin == "/api/album/video":
+                q = parse_qs(urlparse(self.path).query)
+                try:
+                    return self._fichier(studio.album_file(q["dossier"][0], q["nom"][0]), corps)
+                except (LookupError, OSError):
+                    return self.send_error(404)
             if chemin == "/api/vignette":
                 q = parse_qs(urlparse(self.path).query)
                 try:  # ?projet=…: thumbnail of another video in the library
@@ -743,6 +1020,11 @@ def handler(studio: Studio):
                     return self._fichier(vignette(dossier, float(q.get("t", ["0"])[0])), corps)
                 except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError):
                     return self.send_error(404)
+            if chemin in ("/characters.html", "/lines.html", "/personnages.html", "/repliques.html"):
+                self.send_response(302)
+                self.send_header("Location", "/#/library")
+                self.end_headers()
+                return
             if chemin == "/":
                 chemin = "/index.html"
             for prefixe in ("/media/", "/prises/", "/exports/"):
@@ -750,7 +1032,7 @@ def handler(studio: Studio):
                     if not projet:
                         return self.send_error(404)
                     cible = (projet.dir / chemin.lstrip("/")).resolve()
-                    if projet.dir.resolve() not in cible.parents:
+                    if projet.dir.resolve() not in cible.parents or ".removed" in cible.parts:
                         return self.send_error(403)
                     return self._fichier(cible, corps)
             cible = (APP / chemin.lstrip("/")).resolve()
@@ -758,12 +1040,47 @@ def handler(studio: Studio):
                 return self.send_error(403)
             return self._fichier(cible, corps)
 
+        def _album_change(self, undo=False):
+            try:
+                data = json.loads(self._corps())
+                token = data["token"] if undo else None
+                if undo and token is None:
+                    raise ValueError()
+                result = studio.deplacer_enregistrement(data["dossier"], data["nom"], token)
+                return self._json(result)
+            except LookupError:
+                return self._json({"erreur": "Recording not found."}, 404)
+            except (TypeError, ValueError):
+                return self._json({"erreur": "Invalid recording."}, 400)
+            except FileExistsError:
+                return self._json({"erreur": "A recording with that name already exists."}, 409)
+            except OSError:
+                return self._json({"erreur": "Could not move the recording."}, 500)
+
         def do_PUT(self):
             if not self._local(True):
                 return
             chemin = urlparse(self.path).path
+
+            if chemin == "/api/album/restore":
+                return self._album_change(undo=True)
+            if chemin == "/api/album/speakers":
+                try:
+                    d = json.loads(self._corps())
+                    noms = studio.nommer_interpretes(d["dossier"], d["nom"], d["equipe"])
+                    return self._json({"equipe": noms})
+                except LookupError:
+                    return self._json({"erreur": "Recording not found."}, 404)
+                except (ValueError, TypeError, AttributeError):
+                    return self._json({"erreur": "Check the names and try again."}, 400)
+                except OSError:
+                    return self._json({"erreur": "Could not save these names."}, 500)
             if chemin == "/api/projet" and studio.projet:
-                data = studio.projet.sauver(json.loads(self._corps()))
+                projet = studio.projet
+                dossier = parse_qs(urlparse(self.path).query).get("dossier", [projet.dir.name])[0]
+                if dossier != projet.dir.name:
+                    return self._json({"erreur": "A different video is open."}, 412)
+                data = projet.sauver(json.loads(self._corps()))
                 return self._json(data, 409 if data.get("perime") else 200)
             if chemin == "/api/equipe":
                 return self._json(ecrire_equipe(json.loads(self._corps())))
@@ -778,6 +1095,7 @@ def handler(studio: Studio):
             q = parse_qs(url.query)
             projet = studio.projet
             try:
+
                 if url.path == "/api/televerser":
                     return self._json({"chemin": str(self._televerser(q["nom"][0]))})
                 if url.path == "/api/preparer":
@@ -812,15 +1130,41 @@ def handler(studio: Studio):
                                                  q.get("par", [""])[0])
                     return self._json(prise)
                 if url.path == "/api/export":
-                    o = json.loads(self._corps() or b"{}")
-                    return self._json(projet.exporter(
-                        voix_originales=bool(o.get("voix_originales", False)),
-                        auto_niveau=bool(o.get("auto_niveau", True)),
-                        volume_fond=borne(o.get("volume_fond", 1.0), 0.0, 2.0, 1.0),
-                        volume_voix=borne(o.get("volume_voix", 1.0), 0.0, 2.0, 1.0)))
+                    return self._json(projet.exporter(**options_export(json.loads(self._corps() or b"{}"))))
+                if url.path == "/api/session":
+                    return self._session(q)
+            except ErreurCamera as e:
+                return self._json({"erreur": str(e), "camera": False}, 422)
             except Exception as e:  # the error is shown on the site
                 return self._json({"erreur": str(e)}, 500)
             self.send_error(404)
+
+        def _session(self, q):
+            # Two consecutive blobs. Stream to local temporary files, never buffer the video in RAM.
+            projet = studio.projet
+            if not projet or q["dossier"][0] != projet.dir.name:
+                return self._json({"erreur": "A different video is open. Reopen this scene."}, 409)
+            taille = int(self.headers["Content-Length"])
+            audio = int(self.headers["X-Audio-Bytes"])
+            if not 44 < audio <= taille <= 1024 ** 3 or audio > 256 * 1024 ** 2:
+                return self._json({"erreur": "Invalid recording size."}, 413)
+            o = json.loads(q["options"][0])
+            o["debut"] = borne(o.get("debut"), -60, 86400, 0)
+            o["camera"] = borne(o.get("camera"), -60, 86400, 0)
+            with tempfile.TemporaryDirectory() as tmp:
+                micro = Path(tmp) / "mic.wav"
+                camera = Path(tmp) / "camera" if taille > audio else None
+                for fichier, reste in ((micro, audio), (camera, taille - audio)):
+                    if not fichier:
+                        continue
+                    with fichier.open("wb") as sortie:
+                        while reste:
+                            bloc = self.rfile.read(min(1 << 20, reste))
+                            if not bloc:
+                                raise ValueError("Recording interrupted")
+                            sortie.write(bloc)
+                            reste -= len(bloc)
+                return self._json(projet.exporter(**options_export(o), session=(micro, camera, o)))
 
         def _televerser(self, nom: str) -> Path:
             """Video picked on the site: copied in chunks (it can be several GB)."""
@@ -842,6 +1186,8 @@ def handler(studio: Studio):
             if not self._local(True):
                 return
             url = urlparse(self.path)
+            if url.path == "/api/album/recording":
+                return self._album_change()
             if url.path.startswith("/api/prise/") and studio.projet:
                 studio.projet.supprimer_prise(url.path.rsplit("/", 1)[1])
                 return self._json({"ok": True})
@@ -889,7 +1235,11 @@ def main() -> None:
 
     port = port_libre(a.port)
     url = f"http://localhost:{port}/"
-    serveur = ThreadingHTTPServer(("127.0.0.1", port), handler(Studio(racine, projet)))
+    class StudioHTTPServer(ThreadingHTTPServer):
+        # A browser may request many thumbnails alongside the initial scripts.
+        request_queue_size = 128
+
+    serveur = StudioHTTPServer(("127.0.0.1", port), handler(Studio(racine, projet)))
     print(f"[dubbing] studio open at {url}  (Ctrl+C to stop)", flush=True)
     if not a.pas_de_navigateur:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()

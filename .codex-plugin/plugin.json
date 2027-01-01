@@ -1,7 +1,7 @@
 {
   "name": "backstage",
   "description": "No more boring parties. Your AI agent sets up the karaoke, the photo booth, the movie dubbing and a DJ mix with your friend's voice, all on your laptop. More skills coming soon.",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "author": {
     "name": "Mathieu Diaz",
     "url": "https://github.com/diazmath"

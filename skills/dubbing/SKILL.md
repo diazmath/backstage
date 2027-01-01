@@ -4,7 +4,7 @@ description: Home dubbing studio. From a video (a file or a YouTube link…), it
 license: MIT
 compatibility: Needs a local agent with a shell (Claude Code, Codex, Cursor, Gemini CLI), a microphone and a recent browser. Uses uv, ffmpeg and Python 3.10-3.12 (Demucs, Whisper, SpeechBrain installed by uv on first run). macOS, Windows, Linux.
 metadata:
-  version: "1.0.0"
+  version: "1.3.0"
   category: party
   tagline: Dub any movie scene with friends, with a scrolling rhythm band and an MP4 export.
   demo: media/dubbing/demo.gif
@@ -87,9 +87,9 @@ media/apercu.webm    VP8 720p copy played by the site (instant seeking, see trou
 media/fond.wav       music + sound effects (no voices)
 media/voix.wav       voices only
 media/original.wav   original sound
-media/vignettes/     character pictures (Characters page)
+media/vignettes/     character pictures for the role cards
 prises/*.wav         microphone takes
-exports/*.mp4|wav    dubbed videos
+exports/             dubbed MP4, WAV, optional .people.mp4 and .together.mp4, album metadata
 review/              evidence and plan of step 3 (can be deleted afterwards)
 ```
 
@@ -133,7 +133,9 @@ Name people from what the dialogue, the credits or the title establish; otherwis
 - `text` corrects misheard words; unchanged words keep their exact time. Leave it out to keep the text.
 - `"align": true`: for a missed or displaced sentence. The text is timed on the voice inside the window and replaces the words found there. Keep the window tight around the voice, write numbers as words, and `drop` the displaced words left elsewhere.
 - Sounds (breaths, laughs, "(…)") disappear unless a line asks for them: `"sounds": "only"` for a sound line, `true` to keep them inside a sentence. Keep those worth acting, not stray breaths.
+- `"new_sound": "(laughs)"`: a sound the automatic pass missed; it fills the window from `start` to `end`.
 - Song lyrics go to their own character with `"dub": false`.
+- **Every voice must have a line.** `apply` (also with `--dry-run`) lists each `uncovered voice` still without one. Re-listen to it, look at the frames, then add the missing words (`"align": true`) or a `new_sound` ("(…)" when someone speaks but the words cannot be made out). Use `"silence": [[30.0, 30.4]]` only for a passage where nobody makes a sound (music or noise left in the voice track). Repeat until it prints "every voice has a line".
 - Existing ids keep their colour and dubber. Words left out must be listed in `drop`, otherwise the plan is refused.
 - **Never invent a line.** The second transcription is evidence, not truth: it loops and makes words up. Use a sentence only if two windows agree or the scene confirms it; otherwise keep what is there and note the time.
 
@@ -146,7 +148,7 @@ uv run --python 3.11 <skill>/scripts/review.py apply "<project>" "<project>/revi
 
 It backs up `projet.json` first and keeps dubbers, settings and recorded takes (each goes to the line that covers its moment; the plan is refused if a take would have no line). Read the "removed" and "check" lines it prints. A studio tab already open reloads the new lines. If `prepare.py --steps characters` is run afterwards, the automatic split comes back: apply the plan again.
 
-**e. Tell the person what is doubtful**: list the passages you could not settle, with their times, so they can check them by ear. They fix them in the site (change a line's character, edit, split, merge). If the evidence shows that the whole split is wrong, `prepare.py … --steps characters --characters N` or another `--threshold` can give a better draft; don't chase a perfect detection with repeated re-runs. "Who plays whom?" deals every character without a dubber, so ask them to set the song's dubber to "Nobody".
+**e. Tell the person what is doubtful**: list the passages you could not settle, with their times, so they can check them by ear. Apply any accepted corrections with the review script and reload the project before recording. If the evidence shows that the whole split is wrong, `prepare.py … --steps characters --characters N` or another `--threshold` can give a better draft; don't chase a perfect detection with repeated re-runs. If a song appears on a role card, remind the group to skip those lines.
 
 ## 4. Start the studio
 
@@ -155,34 +157,26 @@ uv run <skill>/scripts/studio.py "<projects folder>"     # e.g. ./dubbing: reope
 uv run <skill>/scripts/studio.py "<project>"             # or one specific video
 ```
 
-Prefer the folder that holds the projects: the site opens on the **library** ("Your videos"), one card per video (thumbnail, length, dubbed lines, team; **Open** and **Studio**), with search, **Settings** and **New video** at the top. The **Home** button (top left, everywhere) leads back there; **Studio** (back arrow) only shows when coming from the studio.
+Prefer the folder that holds the projects. The site opens on the **Library**. A first visit to an empty studio offers a short welcome and the option to prepare a video or skip setup. The library features the latest session, with search, filters, sorting, **Album**, **Settings** and **New video**. Use the **Backstage** logo to return to the library. Search videos and recordings by title, speaker or dialogue with ⌘K or Ctrl K.
 
-- **Settings** slides in from the right and pushes the library. All settings in one place, kept for every video (`~/.dubbing/reglages.json`): **Team** (dubbers' first names) · **Microphone and timing** (microphone + level test, countdown, beeps and their volume, auto-replay, auto-advance, "only my lines", latency correction) · **Rhythm band** (speed, text size, lettering: Inter by default, or the handwritten Patrick Hand, Kalam and Shantell Sans, bundled with the site) · **Sound mix** (background and take volumes, original voices on opening) · **Export defaults**. A rhythm band preview follows every slider live. The studio controls (volumes, text size, V, Auto-advance) write the same settings.
-- **New video** prepares a video from the site (YouTube link or file, start/end, number of characters): the preparation dialog shows the 7 steps (download → voice recognition), the elapsed time and the log, and opens the video by itself when done if it stayed open. Several can be queued: they run one after the other, each has its card in the library, and the small panel at the bottom right (collapsible into a pill) lists them with their progress; **Cancel** stops one. `uv` just needs to be in the server's PATH.
-- **First launch**: if the team is empty and there is no video, the site starts with 5 welcome screens (intro, headphones + microphone with a live level, team names, first video, preparation) ending on "Who plays whom?". Everything can be skipped (**Skip setup**); the browser remembers that choice.
+- **Settings** slides in from the right on both **Library** and **Album**. You can switch tabs without losing the open panel, your draft or your scroll position. Press Escape to close the panel on the current tab. All settings in one place, kept for every video (`~/.dubbing/reglages.json`): **Team** (dubbers' first names) · **Microphone and timing** (microphone + level test, countdown, beeps and their volume, auto-replay, auto-advance, "only my lines", latency correction) · **Rhythm band** (speed, text size, lettering: Inter by default, or the handwritten Patrick Hand, Kalam and Shantell Sans, bundled with the site) · **Sound mix** (background and take volumes, original voices on opening) · **Export defaults**. A rhythm band preview follows every slider live. The studio controls (volumes, text size, V, Auto-advance) write the same settings.
+- **New video** prepares a video from the site (link or file, with optional start, end and character count under **Customize scene**): the preparation dialog shows the current step and percentage. Expand **Details** for all seven steps and the log. It opens the scene when done if the dialog stayed open. Several can be queued: they run one after the other, each has its card in the library, and the small panel at the bottom right (collapsible into a pill) lists them with their progress; **Cancel** stops one. `uv` just needs to be in the server's PATH.
+- Open a scene in `/#/library` to see the default **Portrait cards** layout. **Express** remains optional at `/?flow=express#/library`. Both flows share projects and recordings.
+- **First launch** shows a welcome, the video form and progress. When the video is ready the group continues to **Who’s playing?** Skip setup goes straight to the library.
 
 Run it in the background: it is a server that runs until Ctrl+C. It opens the browser, takes the first free port from 8765, then prints the URL. Add `--no-browser` if you don't want it to open a window.
 
-The site's interface is in English and plain: white background, black text, a single cyan for what matters (recording, your turn, kept take, current step). Then explain in a few lines how to use it:
-1. **Wear headphones.** Without them, the microphone also records the film.
-2. In the library, **Open** the video. It always goes through **"Who is in the room?"** (known first names are there; several at once: "Alex, Sam"), then **"Who plays whom?"**: one card per character (picture from the scene, ◀ ▶ to pick another, editable name, number of lines and speaking time). The dubber's first name, in the character's colour, is itself the menu to change dubber (or "Nobody"). Roles are drawn at random while balancing the number of lines; **Shuffle again** redraws. Above the cards: the total per dubber, **Back** and **Let's go**.
-3. **Let's go** → the method screen ("We play the scene three times"), then the **3 fullscreen passes** (Esc or **Exit** to leave, the 1·2·3 indicator at the top):
-   - **Listen**: the film with the real voices; a bubble says who speaks and whose part it is, the timeline at the bottom shows the lines.
-   - **Rehearse**: voices muted, rhythm band; "Your turn" names the dubber one second before their line. Nothing is recorded. The **Voices off | Original** switch at the top right (key V) brings the original voices back or mutes them live, and the choice is kept in Settings.
-   - **Record**: a single button, **Record the scene** (R): everyone at once, turn by turn. The scene runs in one go (countdown at the start only), the microphone records continuously and the bubble says whose turn it is; at the end (or on Stop · Esc) the recording is cut into one take per line (same window as the export, latency compensated, silences removed). **Record** plays no film sound. **"Done!"** screen: **Listen back**, **Try again** (erases this pass and restarts the whole scene) or **Keep it** (keeps everything and starts the export). To redo a single line: the studio (R on the line, takes P1, P2…).
-4. A card's **Studio** button opens the editor, full width. **Characters & lines** (top right) opens the characters and lines panel, which slides in and pushes the video. At the top, **Dubbing** picks the character ("Name: all their characters" for all of one person's parts); their lines go on the main row of the rhythm band. When two lines overlap, each gets its own row on the band. **By default, all original voices are muted.** A single **Our dub | Original** switch (key V) chooses what you hear: our dub (background + takes) or the film as is (original voices, no takes); it switches live. **VO** on a line plays it once, **Replay** always plays the take.
-5. **Export the video** exports right away (with the Settings "Export defaults") then shows **"Your dubbed video is ready"**: the video, MP4 / WAV downloads, the folder. **Export again with other options** shows every option (original voices on undubbed lines, take level, background volume, voice volume) with a live summary, and makes another file next to the first. **Start a new dubbing session** goes back to "Who is in the room?".
+The interface is in English. The library and setup use rounded controls on pale blue and white surfaces. Playback uses a dark stage with cyan accents. Explain the main actions briefly.
+1. Open a scene or press **Dub again**. The clock marks clips longer than two minutes. **Who’s playing?** combines role cards, microphone and camera on one page. Manage the full roster in **Settings → Team**.
+2. Click a card to open its dropdown. Pick a saved name or use **Add name** and **Add & assign** to save a new player and assign the role in place. The first name field opens automatically for an empty roster. Each card shows the character’s share of dialogue time. **Shuffle** in the heading above the cards prioritises separating consecutive roles, then balancing time. One character stays with the same person.
+3. Check the microphone. The optional camera starts on and remembers an opt-out. Make sure everyone agrees before filming. If the microphone is blocked, follow the browser instructions and press **Allow microphone** beside the input. The cards keep their assignments and **Practice first** stays available.
+4. **Practice first** opens **Listen**. Use **Skip** to jump to **Rehearse**, then **Next** to reach **Ready**. Follow the speaker and character on the rhythm band and use A− or A+ for size. After granting device access, press **Record** here or directly on **Who’s playing?** to start a continuous take with the film muted. Granting access alone never starts a take.
+5. Finishing the take automatically saves it and opens a preview over the library. **Together** shows the group in the upper right. Use **Album** to review past sessions, correct speaker names or download each view. Without a camera, only the film is available.
+6. Click **Choose another scene** to return to the video gallery. To correct credits, click a name in the album and edit its field. **Delete recording** removes the selected recording and its views from the album. **Undo** restores it while the page is open.
 
-Studio shortcuts: Space play/pause, R record, V original voices on/off, O listen to the original, F fullscreen, + / − text size, ←/→ previous/next line, Enter replay, Esc stop recording. In the passes: Space play/pause (1 and 2), V original voices (2 and 3), R record the scene (3), Esc stops the take then leaves the pass. The rhythm band can be dragged with the mouse to move around.
+In the scene, Space plays or pauses Listen and Rehearse. V changes original voices during Rehearse. R starts recording in the final step. Esc exits. Switching to another step during a take asks whether to discard the current take.
 
-Fixes available in the editor (Characters & lines panel): change a line's character (menu on the line), fix the text (click it), split a line in two (scissors then the word to cut at), merge with the next one, delete a line (songs, noises), rename or recolour a character, add one.
-
-**Two separate pages**, linked from the shared top bar and opened in the same tab (the older addresses `repliques.html` / `personnages.html` redirect there):
-- **Lines** (`/lines.html`): just the script, with who speaks and who dubs. Filter by dubber or character, search a word, enlarge the text and print. Clicking a line opens the studio on it.
-- **Characters** (`/characters.html`): the same cards as "Who plays whom?" (picture ◀ ▶, editable name, dubber menu, lines, speaking time, progress), and **Deal the roles at random**.
-The tabs keep each other up to date.
-
-**Rhythm band text size**: Settings, the "Text size" slider under the video, or the + / − keys. The band grows with the text. The lettering fonts are bundled with the site (`assets/studio/fonts/`, OFL license), so it looks the same on Mac, Windows and Linux.
+**Rhythm band text size**: Use Settings or the A− and A+ controls under the video. The band grows with the text. The lettering fonts are bundled with the site (`assets/studio/fonts/`, OFL license), so it looks the same on Mac, Windows and Linux.
 
 **Dubbing as a group**: everyone picks their character in turn on the same computer, and all takes add up in the same project. The browser microphone only works on `localhost` (or HTTPS), so the site is not meant to be opened from another device on the network.
 
@@ -192,7 +186,11 @@ The tabs keep each other up to date.
 uv run <skill>/scripts/studio.py "<project>" --export [--with-original-voices]
 ```
 
-The export uses the chosen take of each line, limited to the line's window (from −0.35 s to +0.6 s) with fades. The take's level is matched to the original voice. A soft limiter prevents clipping. The result is in `<project>/exports/`; give the person the path to the `.mp4`.
+The command exports chosen takes. A session exports the new performance. Each take covers the line from 350 ms before it starts to one second after its last word, within the recording. Overlapping slices of one recording are mixed once. Automatic level matching reduces the voice by at most 3 dB before limiting. The result is in `<project>/exports/`. Give the person the path to the MP4.
+
+## Verify the recording separately
+
+Check the first, middle and last lines in the saved film, including the end of a soft word. Switch album views at the same instant to check the camera. Compare the chosen WAV take and the exported audio if a line seems short. A positive latency correction in Settings moves future takes earlier. Leave the existing files intact. For a repeatable synthetic check, run `uv run <skill>/tests/test_session.py`. It needs ffmpeg and ffprobe and writes only in a temporary directory.
 
 ## When something goes wrong
 
